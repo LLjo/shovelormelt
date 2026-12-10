@@ -3,7 +3,8 @@
 //   MOCK_SCENARIO=wet_then_freeze PORT=8787 npm run mock-api
 //
 // The answers are the real engine's, for the fixture forecasts in `api/src/engine/scenarios.rs`,
-// moved to the current hour. After changing the engine, regenerate them with:
+// moved to today: "now" is 18:00 local, whatever the time, so the clock times in each `reason`
+// still match. After changing the engine, regenerate them with:
 //
 //   cd api && cargo test -- --ignored write_web_mock
 //
@@ -20,7 +21,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const SCENARIO = process.env.MOCK_SCENARIO ?? 'snow_until_afternoon';
 const OFFSET_MINUTES = 60; // The fixtures are at +01:00, like Stockholm in winter.
 
-const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 const pad = (n) => String(n).padStart(2, '0');
 
 const SNAPSHOT = JSON.parse(
@@ -64,11 +65,11 @@ function shift(value, ms) {
 	return value;
 }
 
-/** The snapshot for `name`, moved so that its "now" is the current hour, at `lat`/`lon`. */
+/** The snapshot for `name`, moved by whole days to today, at `lat`/`lon`. */
 function build(name, lat, lon) {
 	const { verdict, forecast } = SNAPSHOT.scenarios[name];
-	const hour = (ms) => Math.floor(ms / HOUR_MS) * HOUR_MS;
-	const ms = hour(Date.now()) - hour(Date.parse(SNAPSHOT.generated_at));
+	const day = (ms) => Math.floor((ms + OFFSET_MINUTES * 60_000) / DAY_MS);
+	const ms = (day(Date.now()) - day(Date.parse(SNAPSHOT.generated_at))) * DAY_MS;
 	const at = { latitude: lat, longitude: lon };
 	return { verdict: { ...shift(verdict, ms), ...at }, forecast: { ...shift(forecast, ms), ...at } };
 }

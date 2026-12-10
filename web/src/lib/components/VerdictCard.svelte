@@ -7,8 +7,7 @@
 		formatCm,
 		formatEffort,
 		headline,
-		list,
-		passClock
+		passTimes
 	} from '#lib/format.ts';
 
 	let { verdict }: { verdict: Verdict } = $props();
@@ -40,7 +39,7 @@
 
 	function describe(a: Alternative): string {
 		if (a.plan.length === 0) return 'Leave it';
-		return `Shovel ${list(a.plan.map((p) => passClock(p, verdict.generated_at)))}`;
+		return `Shovel ${passTimes(a.plan, verdict.generated_at)}`;
 	}
 </script>
 

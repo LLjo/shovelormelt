@@ -128,8 +128,22 @@ function shovelWhen(pass: PlannedPass, generatedAt: string): string {
 	return space < 0 ? `after ${clock}` : `${clock.slice(0, space)} after ${clock.slice(space + 1)}`;
 }
 
+/** Pass times for a sentence: `"now, 15:00 and tomorrow 03:00"`; a day is named once. */
+export function passTimes(passes: PlannedPass[], generatedAt: string): string {
+	let day = '';
+	const times = passes.map((p) => {
+		const clock = passClock(p, generatedAt);
+		const space = clock.lastIndexOf(' ');
+		const thisDay = space < 0 ? '' : clock.slice(0, space);
+		const same = thisDay === day;
+		day = thisDay;
+		return same && space >= 0 ? clock.slice(space + 1) : clock;
+	});
+	return list(times);
+}
+
 /** `"a, b and c"`. */
-export function list(items: string[]): string {
+function list(items: string[]): string {
 	return items.length <= 1
 		? (items[0] ?? '')
 		: `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
@@ -174,7 +188,7 @@ export function headline(v: Verdict): Headline {
 		case 'shovel_twice':
 			return {
 				title: v.plan.length > 2 ? `Shovel ${v.plan.length} times` : 'Shovel twice',
-				detail: list(v.plan.map((p) => relativeClock(p.at, v.generated_at)))
+				detail: passTimes(v.plan, v.generated_at)
 			};
 	}
 }
@@ -187,10 +201,13 @@ export const CONDITION_LABELS: Record<SnowCondition, string> = {
 	ice: 'Ice'
 };
 
-/** `"about 25 min"`, `"about 2.5 h"`: effort is rough, so are the words. */
+/** `"about 25 min"`, `"about 2 h 45 min"`: effort is rough, so are the words. */
 export function formatEffort(minutes: number): string {
-	if (minutes >= 120) return `about ${Math.round(minutes / 30) / 2} h`;
-	return `about ${Math.max(5, Math.round(minutes / 5) * 5)} min`;
+	if (minutes < 58) return `about ${Math.max(5, Math.round(minutes / 5) * 5)} min`;
+	const quarters = Math.round(minutes / 15);
+	const h = Math.floor(quarters / 4);
+	const m = (quarters % 4) * 15;
+	return m === 0 ? `about ${h} h` : `about ${h} h ${m} min`;
 }
 
 /** Rounds to 2 decimals. */

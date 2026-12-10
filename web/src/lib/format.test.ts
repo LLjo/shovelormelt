@@ -9,6 +9,7 @@ import {
 	headline,
 	localParts,
 	parseTime,
+	passTimes,
 	relativeClock
 } from './format.ts';
 
@@ -107,12 +108,12 @@ describe('headline', () => {
 		const plan = ['2026-12-11T04:00:00+01:00', '2026-12-11T14:00:00+01:00'].map(pass);
 		expect(headline({ ...base, verdict: 'shovel_twice', plan })).toEqual({
 			title: 'Shovel twice',
-			detail: 'tomorrow 04:00 and tomorrow 14:00'
+			detail: 'tomorrow 04:00 and 14:00'
 		});
 		const three = [...plan, pass('2026-12-12T00:00:00+01:00')];
 		expect(headline({ ...base, verdict: 'shovel_twice', plan: three })).toEqual({
 			title: 'Shovel 3 times',
-			detail: 'tomorrow 04:00, tomorrow 14:00 and Sat 00:00'
+			detail: 'tomorrow 04:00, 14:00 and Sat 00:00'
 		});
 	});
 
@@ -145,6 +146,23 @@ describe('headline', () => {
 	});
 });
 
+describe('passTimes', () => {
+	it('names each day once', () => {
+		const at = (iso: string): PlannedPass => ({ ...pass(iso) });
+		expect(
+			passTimes(
+				[
+					at('2026-12-10T13:00:00+01:00'),
+					at('2026-12-10T22:00:00+01:00'),
+					at('2026-12-11T03:00:00+01:00'),
+					at('2026-12-11T09:00:00+01:00')
+				],
+				base.generated_at
+			)
+		).toBe('now, 22:00, tomorrow 03:00 and 09:00');
+	});
+});
+
 describe('relativeClock', () => {
 	it('drops the day for today', () => {
 		expect(relativeClock('2026-12-10T18:00:00+01:00', base.generated_at)).toBe('18:00');
@@ -156,9 +174,11 @@ describe('formatEffort', () => {
 	it.each([
 		[2, 'about 5 min'],
 		[23.05, 'about 25 min'],
-		[118, 'about 120 min'],
-		[133, 'about 2 h'],
-		[160, 'about 2.5 h']
+		[57, 'about 55 min'],
+		[64, 'about 1 h'],
+		[118, 'about 2 h'],
+		[166, 'about 2 h 45 min'],
+		[177, 'about 3 h']
 	])('%d -> %s', (n, s) => expect(formatEffort(n)).toBe(s));
 });
 
