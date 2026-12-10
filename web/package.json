@@ -7,6 +7,7 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
+		"stage-deploy": "rm -rf .deploy && mv .cloudflare/output/v1/workers/default .deploy && rm -rf .cloudflare",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check",
 		"check:watch": "svelte-kit sync && svelte-check --watch",
@@ -34,7 +35,8 @@
 		"typescript": "~6.0.0",
 		"typescript-eslint": "^8.75.0",
 		"vite": "^8.4.2",
-		"vitest": "^5.1.2"
+		"vitest": "^5.1.2",
+		"wrangler": "^4.173.0"
 	},
 	"imports": {
 		"#lib": "./src/lib",

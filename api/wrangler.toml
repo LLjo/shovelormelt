@@ -1,13 +1,30 @@
 name = "shovelormelt-api"
+account_id = "acea55515c8762fc03a4e92d1d737c9f"
 main = "build/worker/shim.mjs"
 compatibility_date = "2025-01-01"
+workers_dev = false
+
+# The Cache API only works on a custom domain, not on *.workers.dev.
+routes = [{ pattern = "api.shovelormelt.com", custom_domain = true }]
 
 [build]
 command = "worker-build --release"
 
-# 60 requests per minute per IP on /v1/* (see RATE_LIMIT_PER_MINUTE in src/api.rs).
+# 20 requests per minute per IP on /v1/* (see RATE_LIMIT_PER_MINUTE in src/api.rs).
 # namespace_id is any integer, unique within the account.
 [[ratelimits]]
 name = "RATE_LIMITER"
 namespace_id = "1001"
-simple = { limit = 60, period = 60 }
+simple = { limit = 20, period = 60 }
+
+# Pull request previews: `wrangler deploy --env preview` uploads a separate Worker on workers.dev.
+# Bindings are not inherited by environments, so the rate limiter is declared again.
+[env.preview]
+name = "shovelormelt-api-preview"
+workers_dev = true
+routes = []
+
+[[env.preview.ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }

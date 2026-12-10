@@ -21,7 +21,7 @@ pub const DOCS_HTML: &str = include_str!("docs.html");
 /// How long a cached Open-Meteo response is reused.
 pub const UPSTREAM_TTL_SECONDS: u32 = 1800;
 /// Requests per minute per IP on `/v1/*`. The limit itself is set in `wrangler.toml`.
-pub const RATE_LIMIT_PER_MINUTE: u32 = 60;
+pub const RATE_LIMIT_PER_MINUTE: u32 = 20;
 
 const NO_STORE: &str = "no-store";
 /// Verdicts and projections: clients may reuse them for a while.

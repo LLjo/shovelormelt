@@ -124,4 +124,4 @@ If you put automations in `automations.yaml` (the UI editor's file), leave out t
 
 ## Limits
 
-Each IP may make 60 requests per minute to `/v1/*`. One sensor polling every 30 minutes is nowhere near that. The full API is described in [`openapi.json`](../api/openapi.json), and as a browsable reference at `https://api.shovelormelt.com/docs`. How the plan is made: [engine.md](engine.md).
+Each IP may make 20 requests per minute to `/v1/*`. One sensor polling every 30 minutes is nowhere near that. The full API is described in [`openapi.json`](../api/openapi.json), and as a browsable reference at `https://api.shovelormelt.com/docs`. How the plan is made: [engine.md](engine.md).

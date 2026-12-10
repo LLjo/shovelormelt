@@ -5,5 +5,5 @@
 		"noUncheckedIndexedAccess": true
 	},
 	"include": ["src", "test", "*"],
-	"exclude": ["src/service-worker"]
+	"exclude": ["src/service-worker", "worker-entry.js"]
 }

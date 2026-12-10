@@ -9,3 +9,4 @@ vite.config.ts.timestamp-*
 .env.*
 !.env.example
 .cloudflare/
+.deploy/

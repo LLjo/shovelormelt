@@ -34,9 +34,11 @@ Free, no key, CORS `*`. Described in [`api/openapi.json`](api/openapi.json) and 
 - `GET /v1/forecast?lat=&lon=`: the hourly projection behind the plan, if nobody shovels: depth, weight (SWE), condition and the effort to clear it at that hour.
 - `GET /health`, `GET /openapi.json`, `GET /docs`.
 
-Coordinates are rounded to 2 decimals. The Open-Meteo response for a rounded location is cached for 30 minutes with the Workers Cache API (`X-Cache: HIT|MISS`). Each IP may make 60 requests per minute to `/v1/*` (`[[ratelimits]]` in `wrangler.toml`), after which the API answers 429. When the forecast is unusable (an upstream error, non-finite values, or no hours after now), the API answers 502 or 503 with a JSON error, never a verdict.
+Coordinates are rounded to 2 decimals. The Open-Meteo response for a rounded location is cached for 30 minutes with the Workers Cache API (`X-Cache: HIT|MISS`). Each IP may make 20 requests per minute to `/v1/*` (`[[ratelimits]]` in `wrangler.toml`), after which the API answers 429. When the forecast is unusable (an upstream error, non-finite values, or no hours after now), the API answers 502 or 503 with a JSON error, never a verdict.
 
 Home Assistant: [docs/home-assistant.md](docs/home-assistant.md).
+
+Deploying to Cloudflare (Workers, custom domains, GitHub Actions): [docs/deploy.md](docs/deploy.md).
 
 Checks:
 

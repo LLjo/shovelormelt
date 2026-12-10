@@ -22,6 +22,15 @@ export default ts.config(
 		}
 	},
 	{
-		ignores: ['build/', '.svelte-kit/', '.wrangler/', '.cloudflare/', 'dist/', 'node_modules/']
+		ignores: [
+			'build/',
+			'.svelte-kit/',
+			'.wrangler/',
+			'.cloudflare/',
+			'.deploy/',
+			'worker-entry.js',
+			'dist/',
+			'node_modules/'
+		]
 	}
 );

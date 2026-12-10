@@ -4,7 +4,7 @@
     "title": "Shovel or Melt API",
     "version": "1.0.0",
     "summary": "Should I shovel the snow, or will it melt on its own?",
-    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 60 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. Times are ISO 8601 with the location's UTC offset. Units are in the field names."
+    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. Times are ISO 8601 with the location's UTC offset. Units are in the field names."
   },
   "servers": [
     {
@@ -157,7 +157,7 @@
         }
       },
       "TooManyRequests": {
-        "description": "More than 60 requests in a minute from this IP (`rate_limited`). If the rate limiter is unavailable, the API never answers 429 and requests go through.",
+        "description": "More than 20 requests in a minute from this IP (`rate_limited`). If the rate limiter is unavailable, the API never answers 429 and requests go through.",
         "headers": {
           "Retry-After": { "$ref": "#/components/headers/Retry-After" }
         },

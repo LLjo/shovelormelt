@@ -2,14 +2,18 @@ name: CI
 
 on:
   push:
+    # main is built and tested by deploy.yml, which deploys only when this passes.
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
+  # Called by deploy.yml, so a deploy only starts once everything here passes.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
