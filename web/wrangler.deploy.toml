@@ -1,0 +1,14 @@
+# Deploys the SvelteKit build (npm run build -> adapter-cloudflare) as a Worker with static assets.
+# Not named wrangler.toml: the Cloudflare Vite plugin refuses to build when it finds one.
+# The adapter writes the Worker bundle and the assets under .cloudflare/output; point wrangler at them.
+name = "shovelormelt-web"
+account_id = "acea55515c8762fc03a4e92d1d737c9f"
+main = ".cloudflare/output/v1/workers/default/bundle/index.js"
+compatibility_date = "2026-12-08"
+workers_dev = false
+
+routes = [{ pattern = "shovelormelt.com", custom_domain = true }]
+
+[assets]
+directory = ".cloudflare/output/v1/workers/default/assets"
+binding = "ASSETS"

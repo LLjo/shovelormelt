@@ -38,6 +38,8 @@ Coordinates are rounded to 2 decimals. The Open-Meteo response for a rounded loc
 
 Home Assistant: [docs/home-assistant.md](docs/home-assistant.md).
 
+Deploying to Cloudflare (Workers, custom domains, GitHub Actions): [docs/deploy.md](docs/deploy.md).
+
 Checks:
 
 ```sh
