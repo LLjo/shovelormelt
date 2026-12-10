@@ -4,7 +4,7 @@
     "title": "Shovel or Melt API",
     "version": "1.0.0",
     "summary": "Should I shovel the snow, or will it melt on its own?",
-    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. Times are ISO 8601 with the location's UTC offset. Units are in the field names."
+    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. The API calls the weather service at most a fixed number of times per UTC day; past that, a location is answered from an older copy of its forecast if one is cached (`X-Cache: STALE`), otherwise with a 503 `daily_capacity` until 00:00 UTC. Times are ISO 8601 with the location's UTC offset. Units are in the field names."
   },
   "servers": [
     {
@@ -138,8 +138,8 @@
     },
     "headers": {
       "X-Cache": {
-        "description": "`HIT` if the forecast came from the 30-minute cache, `MISS` if it was fetched for this request.",
-        "schema": { "type": "string", "enum": ["HIT", "MISS"] }
+        "description": "`HIT` if the forecast came from the 30-minute cache, `MISS` if it was fetched for this request, `STALE` if the daily cap of weather service calls is reached and the forecast is an older copy (up to 6 hours old).",
+        "schema": { "type": "string", "enum": ["HIT", "MISS", "STALE"] }
       },
       "Retry-After": {
         "description": "Seconds to wait before retrying.",
@@ -176,7 +176,7 @@
         }
       },
       "ServiceUnavailable": {
-        "description": "The weather service has no forecast after the current hour (`forecast_stale`).",
+        "description": "The weather service has no forecast after the current hour (`forecast_stale`, `Retry-After` 1800), or today's cap of weather service calls is reached and no older copy of this location's forecast is cached (`daily_capacity`, `Retry-After` until 00:00 UTC).",
         "headers": {
           "Retry-After": { "$ref": "#/components/headers/Retry-After" }
         },
@@ -371,6 +371,7 @@
               "upstream_unavailable",
               "upstream_invalid",
               "forecast_stale",
+              "daily_capacity",
               "not_found",
               "method_not_allowed"
             ]

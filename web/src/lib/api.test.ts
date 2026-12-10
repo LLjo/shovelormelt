@@ -188,7 +188,8 @@ describe('getVerdict / getForecast', () => {
 		[400, 'invalid_coordinates', {}, null],
 		[429, 'rate_limited', { 'Retry-After': '42' }, 42],
 		[502, 'upstream_invalid', {}, null],
-		[503, 'forecast_stale', { 'Retry-After': '60' }, 60]
+		[503, 'forecast_stale', { 'Retry-After': '60' }, 60],
+		[503, 'daily_capacity', { 'Retry-After': '16595' }, 16595]
 	] as const)('maps HTTP %i %s', async (status, code, headers, retry) => {
 		const f = fakeFetch(async () => json(status, { error: code, message: 'nope' }, headers));
 		const res = await getVerdict(1, 2, { fetch: f.fetch, base: BASE });
@@ -302,6 +303,11 @@ describe('describeFailure', () => {
 			http(500),
 			'The weather service is having trouble',
 			"We couldn't get a forecast we trust. Try again in a few minutes."
+		],
+		[
+			{ ...http(503, 16595), code: 'daily_capacity' } as ApiFailure,
+			"We're busy today",
+			"So many people are checking their snow that we've reached today's forecast limit. Please try again later."
 		],
 		[http(404), 'Something went wrong', 'Please try again.'],
 		[

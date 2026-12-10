@@ -216,6 +216,13 @@ export function formatEffort(minutes: number): string {
 	return m === 0 ? `about ${h} h` : `about ${h} h ${m} min`;
 }
 
+/** A countdown, rounded up: `"42 s"` under 2 minutes, `"5 min"` under 2 hours, then `"5 h"`. */
+export function formatWait(seconds: number): string {
+	if (seconds < 120) return `${Math.ceil(seconds)} s`;
+	if (seconds < 7200) return `${Math.ceil(seconds / 60)} min`;
+	return `${Math.ceil(seconds / 3600)} h`;
+}
+
 /** Rounds to 2 decimals. */
 export function round2(n: number): number {
 	return Math.round(n * 100) / 100;

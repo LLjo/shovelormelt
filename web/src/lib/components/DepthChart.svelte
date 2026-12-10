@@ -7,7 +7,7 @@
 		type SnowCondition
 	} from '#lib/api.ts';
 	import { depthChart, type ChartPoint } from '#lib/chart.ts';
-	import { CONDITION_LABELS, formatCm, formatEffort } from '#lib/format.ts';
+	import { CONDITION_LABELS, formatCm, formatEffort, formatWait } from '#lib/format.ts';
 
 	let {
 		forecast,
@@ -82,7 +82,7 @@
 			<div class="flex h-48 flex-col items-center justify-center gap-3 sm:h-64">
 				<p class="grow-0 text-base-content/80">Chart unavailable right now.</p>
 				<button type="button" class="btn btn-sm" disabled={retryIn > 0} onclick={onretry}>
-					{retryIn > 0 ? `Try again in ${retryIn} s` : 'Try again'}
+					{retryIn > 0 ? `Try again in ${formatWait(retryIn)}` : 'Try again'}
 				</button>
 			</div>
 		{:else if forecast.status !== 'ready' || nowCm === null}
