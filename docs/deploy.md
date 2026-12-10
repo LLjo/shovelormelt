@@ -12,6 +12,10 @@ Custom domains (`custom_domain = true`) make wrangler create the DNS record and 
 
 `web/wrangler.deploy.toml` is not called `wrangler.toml` on purpose: the SvelteKit Cloudflare adapter builds with `@cloudflare/vite-plugin`, which refuses to build when it finds a `wrangler.toml`. The adapter writes the Worker and its static assets to `web/.cloudflare/output/v1/workers/default/`, Wrangler refuses to deploy while `.cloudflare/` exists (it wants the `cf` CLI), so `npm run stage-deploy` moves the Worker and assets to `web/.deploy/` first, and `wrangler.deploy.toml` points there.
 
+## Rate limit
+
+`/v1/*` is limited to 20 requests per 60 seconds per IP (`[[ratelimits]]` in `api/wrangler.toml`, mirrored by `RATE_LIMIT_PER_MINUTE` in `api/src/api.rs`; a test keeps them equal). Cloudflare's limiter is per location and eventually consistent, so it will not trip at exactly the 21st request: a burst can get a few more through, and a client spread over several locations has a separate count in each.
+
 ## HTTPS only
 
 Plain-HTTP requests are redirected with a 301 (path and query kept) by the Workers themselves: `shovelormelt-api` (`https_redirect` in `api/src/lib.rs`), `shovelormelt-web` (`web/worker-entry.js`, which wraps the SvelteKit Worker and runs first for assets too, `run_worker_first = true`) and the www redirect Worker. They act only when Cloudflare's `CF-Visitor` header says the client used http, so `wrangler dev` is unaffected. The API token cannot change zone settings, so also turn on SSL/TLS, Edge Certificates, Always Use HTTPS in the dashboard; that redirects before a Worker runs.
