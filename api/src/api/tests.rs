@@ -3,6 +3,7 @@
 mod limits;
 mod plan;
 mod schema;
+mod shoveled;
 
 use std::cell::RefCell;
 use std::future::Future;

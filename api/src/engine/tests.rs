@@ -5,6 +5,7 @@ use chrono::NaiveTime;
 
 mod inputs;
 mod sanity;
+mod shoveled;
 
 use super::scenarios::*;
 use super::*;
@@ -265,6 +266,7 @@ fn snow_that_goes_on_past_the_window_has_not_stopped() {
 fn a_clear_by_time_pulls_a_pass_before_it() {
     let prefs = Preferences {
         clear_by: NaiveTime::from_hms_opt(7, 30, 0),
+        ..Preferences::default()
     };
     let v = assess_with(&snow_until_afternoon(), now(), &prefs);
     assert_well_formed(&v);

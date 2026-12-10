@@ -73,6 +73,8 @@ pub struct Verdict {
     pub confidence: f64,
     pub current_snow_cm: f64,
     pub new_snow_next_24h_cm: f64,
+    /// [`Preferences::shoveled_at`], in local time.
+    pub shoveled_at: Option<DateTime<FixedOffset>>,
     pub reason: String,
     /// Every forecast hour after `now`, through the end of the forecast, if nobody shovels.
     pub hourly_projection: Vec<ProjectedHour>,
@@ -118,11 +120,15 @@ pub struct ProjectedHour {
     pub shovel_effort: f64,
 }
 
-/// What the person shovelling needs. A hook for later; the API uses the defaults.
+/// What the person shovelling needs, and what they did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Preferences {
     /// Every day, the snow should be cleared by this local time (say, 07:30 to drive off).
+    /// A hook for later; the API leaves it unset.
     pub clear_by: Option<NaiveTime>,
+    /// The user shovelled at this time, at or before `now`: a pass at the hour it falls in
+    /// clears the pack, and only what falls or changes after it counts.
+    pub shoveled_at: Option<DateTime<Utc>>,
 }
 
 /// Why a forecast cannot back a verdict.
@@ -173,6 +179,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         offset,
         now_local,
         observed_depth,
+        shoveled_at,
         current_snow_cm,
         new_snow_next_24h_cm,
         future,
@@ -180,7 +187,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         weather,
         times,
         window,
-    } = Inputs::new(forecast, now);
+    } = Inputs::new(forecast, now, prefs.shoveled_at);
     let local = |t: NaiveDateTime| {
         t.and_local_timezone(offset)
             .single()
@@ -269,7 +276,8 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
     };
 
     let coverage = 0.5 + 0.5 * (window as f64 / HORIZON_HOURS as f64).min(1.0);
-    let observed = if observed_depth.is_some() {
+    // After a pass the user reported, the pack does not depend on the reported depth.
+    let observed = if observed_depth.is_some() || shoveled_at.is_some() {
         1.0
     } else {
         NO_DEPTH_CONFIDENCE
@@ -344,6 +352,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         confidence,
         current_snow_cm,
         new_snow_next_24h_cm,
+        shoveled_at: shoveled_at.map(local),
         reason,
         hourly_projection,
     }

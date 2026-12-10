@@ -159,6 +159,19 @@ describe('depthChart', () => {
 		expect(c?.summary).toContain('Shovel at Thu 13:00, then Thu 23:00.');
 	});
 
+	it('marks the user\'s clearing apart from the passes, at "now" for any time up to now', () => {
+		const h = hours(48, melting);
+		const c = depthChart(h, null, 0, { shoveledAt: '2026-12-10T08:00:00+01:00' });
+		expect(c?.cleared).toEqual({ x: 0, label: 'Thu 08:00' });
+		expect(c?.passes).toEqual([]);
+		expect(c?.summary).toContain('You cleared it Thu 08:00.');
+		// Inside the chart, it goes at the last point at or before it.
+		const later = depthChart(h, null, 0, { shoveledAt: '2026-12-10T16:30:00+01:00' });
+		expect(later?.cleared?.x).toBe(6.25);
+		expect(depthChart(h, null, 0)?.cleared).toBeNull();
+		expect(depthChart(h, null, 0, { shoveledAt: 'garbage' })?.cleared).toBeNull();
+	});
+
 	it('bands the hours by condition, merging neighbours', () => {
 		const c = depthChart(hours(48, melting), null, 5, { nowCondition: 'powder' });
 		// Powder for "now" and hours 0-3, wet for 4-9, bare after.

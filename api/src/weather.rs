@@ -57,7 +57,8 @@ impl fmt::Display for ForecastError {
 
 impl std::error::Error for ForecastError {}
 
-/// Request URL for a 3-day hourly forecast (plus yesterday) at `lat`/`lon`.
+/// Request URL for a 3-day hourly forecast (plus the 3 days before, for a pass the user
+/// reports up to 72 h back) at `lat`/`lon`.
 pub fn forecast_url(lat: f64, lon: f64) -> String {
     forecast_url_from(OPEN_METEO_URL, lat, lon)
 }
@@ -66,7 +67,7 @@ pub fn forecast_url(lat: f64, lon: f64) -> String {
 pub fn forecast_url_from(base: &str, lat: f64, lon: f64) -> String {
     format!(
         "{base}?latitude={lat}&longitude={lon}&hourly={HOURLY_VARIABLES}\
-&past_days=1&forecast_days=3&timezone=auto"
+&past_days=3&forecast_days=3&timezone=auto"
     )
 }
 
@@ -170,7 +171,7 @@ mod tests {
             "snow_depth",
             "shortwave_radiation",
             "dew_point_2m",
-            "past_days=1",
+            "past_days=3",
             "forecast_days=3",
             "timezone=auto",
         ] {

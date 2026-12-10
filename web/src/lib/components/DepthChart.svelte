@@ -15,6 +15,7 @@
 		nowCm,
 		nowCondition,
 		plan,
+		shoveledAt = null,
 		retryIn,
 		onretry
 	}: {
@@ -24,13 +25,19 @@
 		nowCm: number | null;
 		nowCondition: SnowCondition | null;
 		plan: PlannedPass[];
+		/** When the user cleared the snow, as the verdict echoes it. */
+		shoveledAt?: string | null;
 		retryIn: number;
 		onretry: () => void;
 	} = $props();
 
 	const chart = $derived(
 		forecast.status === 'ready' && nowCm !== null
-			? depthChart(forecast.data.hourly_projection, meltBy, nowCm, { plan, nowCondition })
+			? depthChart(forecast.data.hourly_projection, meltBy, nowCm, {
+					plan,
+					nowCondition,
+					shoveledAt
+				})
 			: null
 	);
 
@@ -90,7 +97,7 @@
 		{:else if chart}
 			<!-- DaisyUI styles `.card figure` as a centred flex box with overflow hidden; undo both. -->
 			<figure class="m-0 block overflow-visible py-1">
-				<!-- Shovel passes, numbered as in the plan. -->
+				<!-- Shovel passes, numbered as in the plan. The user's own clearing is the dotted line. -->
 				<div aria-hidden="true" class="relative ml-10 h-6">
 					{#each chart.passes as p (p.n)}
 						<span
@@ -151,6 +158,20 @@
 								stroke="currentColor"
 								stroke-width="2"
 								stroke-dasharray="4 4"
+								vector-effect="non-scaling-stroke"
+							/>
+						{/if}
+						{#if chart.cleared}
+							<line
+								class="text-accent"
+								x1={chart.cleared.x}
+								x2={chart.cleared.x}
+								y1="0"
+								y2="100"
+								stroke="currentColor"
+								stroke-width="3"
+								stroke-dasharray="1 4"
+								stroke-linecap="round"
 								vector-effect="non-scaling-stroke"
 							/>
 						{/if}
@@ -237,6 +258,12 @@
 				</div>
 				<!-- Legend. -->
 				<div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/80">
+					{#if chart.cleared}
+						<span class="flex items-center gap-1">
+							<span class="inline-block h-3 border-l-3 border-dotted border-accent"></span>
+							You cleared it {chart.cleared.label}
+						</span>
+					{/if}
 					{#if chart.passes.length > 0}
 						<span class="flex items-center gap-1">
 							<span class="inline-block h-3 w-0.5 bg-base-content"></span> Shovel

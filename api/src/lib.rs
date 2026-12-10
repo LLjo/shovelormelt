@@ -174,9 +174,9 @@ struct CachedOpenMeteo<'a> {
 
 impl CachedOpenMeteo<'_> {
     /// The cache key for `coords`: `kind` is `open-meteo` for the fresh copy, `open-meteo-stale`
-    /// for the one kept for when the daily cap is reached.
+    /// for the one kept for when the daily cap is reached. `v2`: forecasts with 3 past days.
     fn key(&self, kind: &str, coords: Coords) -> String {
-        format!("{}/__cache/{kind}/v1?{}", self.origin, coords.key())
+        format!("{}/__cache/{kind}/v2?{}", self.origin, coords.key())
     }
 
     /// A cached answer under `key` that can still back a verdict.

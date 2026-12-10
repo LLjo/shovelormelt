@@ -48,6 +48,8 @@ export interface DepthChart {
 	thresholdY: number;
 	meltX: number | null;
 	passes: PassMark[];
+	/** When the user cleared the snow: at the last point at or before it, or the left edge. */
+	cleared: { x: number; label: string } | null;
 	bands: Band[];
 	points: ChartPoint[];
 	ticks: Tick[];
@@ -59,6 +61,8 @@ export interface ChartExtras {
 	plan?: PlannedPass[];
 	/** The verdict's condition now, for the "now" point. */
 	nowCondition?: SnowCondition | null;
+	/** When the user cleared the snow, as the verdict echoes it. */
+	shoveledAt?: string | null;
 }
 
 interface Point {
@@ -82,7 +86,7 @@ export function depthChart(
 	hours: ProjectedHour[],
 	meltBy: string | null,
 	nowCm: number | null = null,
-	{ plan = [], nowCondition = null }: ChartExtras = {}
+	{ plan = [], nowCondition = null, shoveledAt = null }: ChartExtras = {}
 ): DepthChart | null {
 	const points: Point[] = [];
 	for (const h of hours.slice(0, WINDOW_HOURS)) {
@@ -135,6 +139,21 @@ export function depthChart(
 		if (index !== null) passes.push({ x: xAt(index), n: i + 1, label: dayClock(pass.at) });
 	});
 
+	// At the last point at or before it: "Now" for any time up to now.
+	const clearedAt = shoveledAt === null ? null : parseTime(shoveledAt);
+	const cleared =
+		shoveledAt !== null && clearedAt
+			? {
+					x: xAt(
+						Math.max(
+							0,
+							points.findLastIndex((p) => p.utcMs <= clearedAt.utcMs)
+						)
+					),
+					label: dayClock(shoveledAt)
+				}
+			: null;
+
 	const label = (p: Point, i: number) =>
 		i === 0 && nowCm !== null ? 'Now' : dayClockAt(p.utcMs, p.offsetMinutes);
 	const chartPoints = points.map((p, i) => ({
@@ -175,6 +194,7 @@ export function depthChart(
 	if (passes.length > 0) {
 		summary += ` Shovel at ${passes.map((p) => p.label).join(', then ')}.`;
 	}
+	if (cleared) summary += ` You cleared it ${cleared.label}.`;
 
 	return {
 		area,
@@ -183,6 +203,7 @@ export function depthChart(
 		thresholdY: yAt(THRESHOLD_CM),
 		meltX,
 		passes,
+		cleared,
 		bands,
 		points: chartPoints,
 		ticks,

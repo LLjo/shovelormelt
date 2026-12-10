@@ -57,6 +57,58 @@ To use the location set in Home Assistant instead of fixed coordinates, replace 
 
 If the API cannot reach the weather service, it answers with an HTTP error, and the sensor becomes `unavailable` until the next poll succeeds.
 
+## Tell it you shovelled
+
+The API assumes nobody has touched the snow. Once you have cleared the driveway, pass `shoveled_at` and it counts only the snow that falls (and melts or freezes) after that. It takes `now` or a time with a UTC offset within the last 72 hours; an older or future time makes the API answer 400, and the sensor `unavailable`.
+
+Keep the time in an [`input_datetime`](https://www.home-assistant.io/integrations/input_datetime/) helper, set by an [`input_button`](https://www.home-assistant.io/integrations/input_button/) you press when you are done (or set the date and time by hand for an earlier pass):
+
+```yaml
+input_datetime:
+  driveway_shoveled:
+    name: "Driveway shovelled"
+    has_date: true
+    has_time: true
+
+input_button:
+  driveway_shoveled_now:
+    name: "I shovelled"
+    icon: mdi:shovel
+
+automation:
+  - alias: "Snow: I shovelled"
+    triggers:
+      - trigger: state
+        entity_id: input_button.driveway_shoveled_now
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.driveway_shoveled
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      # Ask again now instead of at the next poll.
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.shovel_or_melt
+```
+
+Then template the sensor's URL. The time goes along only while it is under 71 hours old (an hour of margin for clocks that disagree), so the sensor never asks with a time the API refuses:
+
+```yaml
+rest:
+  - resource_template: >-
+      https://api.shovelormelt.com/v1/verdict?lat=59.33&lon=18.07
+      {%- set ts = state_attr('input_datetime.driveway_shoveled', 'timestamp') %}
+      {%- if ts and now().timestamp() - ts < 71 * 3600 -%}
+        &shoveled_at={{ ts | timestamp_custom('%Y-%m-%dT%H:%M:%SZ', false) }}
+      {%- endif %}
+    scan_interval: 1800
+    sensor:
+      # ...as above
+```
+
+The verdict echoes `shoveled_at` (`null` without a time); add it to `json_attributes` to see it. With a time, `current_snow_cm` is the snow that came down since, as it lies now. The pass counts from the start of its hour, so snow that fell earlier in that hour counts as fallen since.
+
 ## The next shovel time
 
 A [template sensor](https://www.home-assistant.io/integrations/template/) turns the first pass of the plan into a timestamp. Dashboards show it as "in 3 hours", and automations can trigger on it. Add it to `configuration.yaml` next to the `rest:` block:

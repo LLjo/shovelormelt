@@ -15,12 +15,15 @@
 	import LocationPicker from '#lib/components/LocationPicker.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import VerdictCard from '#lib/components/VerdictCard.svelte';
-	import { formatWait, headline } from '#lib/format.ts';
+	import { formatWait, headline, offsetOf } from '#lib/format.ts';
 	import type { Place } from '#lib/geocode.ts';
 	import { loadPlace, savePlace } from '#lib/location.ts';
+	import { clearShoveled, loadShoveled, saveShoveled } from '#lib/shoveled.ts';
 	import { pageTitle } from '#lib/title.ts';
 
 	let place = $state<Place | null>(null);
+	/** When the user cleared the snow at `place`, in UTC milliseconds. */
+	let shoveledMs = $state<number | null>(null);
 	let verdict = $state<Load<Verdict>>({ status: 'idle' });
 	let forecast = $state<Load<Forecast>>({ status: 'idle' });
 	let retryAt = $state<number | null>(null);
@@ -32,6 +35,15 @@
 
 	const retryIn = $derived(retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - now) / 1000)));
 	const failure = $derived(verdict.status === 'error' ? describeFailure(verdict.failure) : null);
+	/** The location's UTC offset, from any time the API sent; the browser's until then. */
+	const offsetMinutes = $derived(
+		offsetOf([
+			forecast.status === 'ready' ? forecast.data.hourly_projection[0]?.time : null,
+			verdict.status === 'ready' ? verdict.data.shoveled_at : null,
+			verdict.status === 'ready' ? verdict.data.plan[0]?.at : null,
+			verdict.status === 'ready' ? verdict.data.melt_by : null
+		]) ?? -new Date().getTimezoneOffset()
+	);
 	const announcement = $derived.by(() => {
 		if (verdict.status === 'loading') return 'Checking the forecast…';
 		if (verdict.status === 'ready') {
@@ -71,13 +83,19 @@
 	function settle<T>(res: ApiResult<T>): Load<T> | null {
 		if (res.ok) return { status: 'ready', data: res.data };
 		if (res.error.kind === 'aborted') return null;
+		// The API no longer takes the stored time (older than 72 h by its clock): drop it.
+		if (res.error.kind === 'http' && res.error.code === 'invalid_shoveled_at' && place) {
+			undoShoveled();
+			return null;
+		}
 		holdRetry(res.error);
 		return { status: 'error', failure: res.error };
 	}
 
 	function fetchVerdict(p: Place, c: AbortController) {
 		verdict = { status: 'loading' };
-		void getVerdict(p.latitude, p.longitude, { signal: c.signal }).then((res) => {
+		const opts = { signal: c.signal, shoveledAt: shoveledIso() };
+		void getVerdict(p.latitude, p.longitude, opts).then((res) => {
 			if (c !== controller) return;
 			verdict = settle(res) ?? verdict;
 		});
@@ -85,22 +103,52 @@
 
 	function fetchForecast(p: Place, c: AbortController) {
 		forecast = { status: 'loading' };
-		void getForecast(p.latitude, p.longitude, { signal: c.signal }).then((res) => {
+		const opts = { signal: c.signal, shoveledAt: shoveledIso() };
+		void getForecast(p.latitude, p.longitude, opts).then((res) => {
 			if (c !== controller) return;
 			forecast = settle(res) ?? forecast;
 		});
+	}
+
+	function shoveledIso(): string | null {
+		// To the second: `2026-12-10T07:00:00Z`.
+		return shoveledMs === null
+			? null
+			: new Date(shoveledMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
 	}
 
 	function load(p: Place) {
 		place = p;
 		const s = storage();
 		if (s) savePlace(s, p);
+		shoveledMs = s ? loadShoveled(s, p, Date.now()) : null;
+		refresh(p);
+	}
+
+	/** Fetches the verdict and the forecast for `p` afresh. */
+	function refresh(p: Place) {
 		controller?.abort();
 		const c = new AbortController();
 		controller = c;
 		stopTicker();
 		fetchVerdict(p, c);
 		fetchForecast(p, c);
+	}
+
+	function markShoveled(utcMs: number) {
+		if (!place) return;
+		const s = storage();
+		if (s) saveShoveled(s, place, utcMs, Date.now());
+		shoveledMs = utcMs;
+		refresh(place);
+	}
+
+	function undoShoveled() {
+		if (!place) return;
+		const s = storage();
+		if (s) clearShoveled(s, place, Date.now());
+		shoveledMs = null;
+		refresh(place);
 	}
 
 	/** Re-fetches only what failed, so a retry spends no rate limit on what already loaded. */
@@ -166,7 +214,12 @@
 				{#if verdict.status === 'loading'}
 					{@render verdictSkeleton()}
 				{:else if verdict.status === 'ready'}
-					<VerdictCard verdict={verdict.data} />
+					<VerdictCard
+						verdict={verdict.data}
+						{offsetMinutes}
+						onshoveled={markShoveled}
+						onundo={undoShoveled}
+					/>
 				{:else if verdict.status === 'error' && failure}
 					<div
 						class="alert alert-error flex flex-col items-start gap-3 sm:flex-row sm:items-center"
@@ -195,6 +248,7 @@
 						nowCm={verdict.status === 'ready' ? verdict.data.current_snow_cm : null}
 						nowCondition={verdict.status === 'ready' ? verdict.data.snow_condition_now : null}
 						plan={verdict.status === 'ready' ? verdict.data.plan : []}
+						shoveledAt={verdict.status === 'ready' ? verdict.data.shoveled_at : null}
 						{retryIn}
 						onretry={retry}
 					/>

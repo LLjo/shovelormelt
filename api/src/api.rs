@@ -3,10 +3,12 @@
 //! Pure apart from the [`Upstream`] it is handed, so it runs natively in tests.
 //! `lib.rs` adds what needs the Workers runtime: rate limiting, the cache, CORS.
 
+mod query;
 #[cfg(test)]
 mod tests;
 mod upstream;
 
+pub use query::{shoveled_at, Coords, SHOVELED_MAX_AGE_HOURS, SHOVELED_SKEW_MINUTES};
 use upstream::check_usable;
 pub use upstream::{
     parse_upstream, upstream_unreachable, usable_upstream, CacheStatus, Upstream,
@@ -33,51 +35,6 @@ const NO_STORE: &str = "no-store";
 const V1_CACHE_CONTROL: &str = "public, max-age=600";
 const STATIC_CACHE_CONTROL: &str = "public, max-age=3600";
 const JSON: &str = "application/json; charset=utf-8";
-
-/// Coordinates rounded to 2 decimals (about 1 km), for caching and privacy.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Coords {
-    pub lat: f64,
-    pub lon: f64,
-}
-
-impl Coords {
-    /// Reads `lat` and `lon` from the query string.
-    pub fn from_query(url: &Url) -> Result<Self, ApiError> {
-        let param = |name: &str| {
-            url.query_pairs()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.into_owned())
-        };
-        Ok(Coords {
-            lat: coordinate(param("lat"), "lat", 90.0)?,
-            lon: coordinate(param("lon"), "lon", 180.0)?,
-        })
-    }
-
-    /// Identifies the rounded location, e.g. `lat=59.33&lon=18.07`.
-    pub fn key(&self) -> String {
-        format!("lat={:.2}&lon={:.2}", self.lat, self.lon)
-    }
-}
-
-fn coordinate(raw: Option<String>, name: &str, limit: f64) -> Result<f64, ApiError> {
-    let invalid = |message: String| ApiError::new(400, "invalid_coordinates", message);
-    let raw = raw.ok_or_else(|| invalid(format!("{name} is required")))?;
-    let value: f64 = raw
-        .trim()
-        .parse()
-        .ok()
-        .filter(|v: &f64| v.is_finite())
-        .ok_or_else(|| invalid(format!("{name} must be a number")))?;
-    if !(-limit..=limit).contains(&value) {
-        return Err(invalid(format!(
-            "{name} must be between -{limit} and {limit}"
-        )));
-    }
-    // Adding 0.0 turns -0.0 into 0.0.
-    Ok((value * 100.0).round() / 100.0 + 0.0)
-}
 
 /// A JSON error: `{"error": code, "message": message}`.
 #[derive(Debug, Clone, PartialEq)]
@@ -255,6 +212,7 @@ struct VerdictBody {
     confidence: f64,
     current_snow_cm: f64,
     new_snow_next_24h_cm: f64,
+    shoveled_at: Option<DateTime<FixedOffset>>,
     reason: String,
 }
 
@@ -264,6 +222,7 @@ struct ForecastBody {
     latitude: f64,
     longitude: f64,
     generated_at: DateTime<Utc>,
+    shoveled_at: Option<DateTime<FixedOffset>>,
     hourly_projection: Vec<ProjectedHour>,
 }
 
@@ -289,6 +248,7 @@ async fn verdict(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> Api
                 confidence: round2(v.confidence),
                 current_snow_cm: round2(v.current_snow_cm),
                 new_snow_next_24h_cm: round2(v.new_snow_next_24h_cm),
+                shoveled_at: v.shoveled_at,
                 reason: v.reason,
             };
             ApiResponse::json(200, V1_CACHE_CONTROL, &body).with_header("X-Cache", cache.as_str())
@@ -315,6 +275,7 @@ async fn forecast(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> Ap
                 latitude: coords.lat,
                 longitude: coords.lon,
                 generated_at: now.trunc_subsecs(0),
+                shoveled_at: v.shoveled_at,
                 hourly_projection,
             };
             ApiResponse::json(200, V1_CACHE_CONTROL, &body).with_header("X-Cache", cache.as_str())
@@ -329,9 +290,13 @@ async fn assess(
     now: DateTime<Utc>,
 ) -> Result<(Coords, engine::Verdict, CacheStatus), ApiError> {
     let coords = Coords::from_query(url)?;
+    let prefs = engine::Preferences {
+        shoveled_at: shoveled_at(url, now)?,
+        ..engine::Preferences::default()
+    };
     let (forecast, cache) = upstream.forecast(coords).await?;
     check_usable(&forecast, now)?;
-    Ok((coords, engine::assess(&forecast, now), cache))
+    Ok((coords, engine::assess_with(&forecast, now, &prefs), cache))
 }
 
 fn round2(x: f64) -> f64 {

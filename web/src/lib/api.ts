@@ -38,6 +38,8 @@ export interface RequestOptions {
 	fetch?: typeof fetch;
 	signal?: AbortSignal;
 	base?: string;
+	/** When the user cleared the snow, as RFC 3339; the API then counts only what fell since. */
+	shoveledAt?: string | null;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -134,8 +136,9 @@ export async function getJson<T>(
 	}
 }
 
-function endpoint(path: string, lat: number, lon: number, base: string | undefined): string {
-	return `${base ?? PUBLIC_API_BASE}${path}?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`;
+function endpoint(path: string, lat: number, lon: number, opts: RequestOptions): string {
+	const url = `${opts.base ?? PUBLIC_API_BASE}${path}?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`;
+	return opts.shoveledAt ? `${url}&shoveled_at=${encodeURIComponent(opts.shoveledAt)}` : url;
 }
 
 export function getVerdict(
@@ -143,7 +146,7 @@ export function getVerdict(
 	lon: number,
 	opts: RequestOptions = {}
 ): Promise<ApiResult<Verdict>> {
-	return getJson(endpoint('/v1/verdict', lat, lon, opts.base), isVerdict, opts);
+	return getJson(endpoint('/v1/verdict', lat, lon, opts), isVerdict, opts);
 }
 
 export function getForecast(
@@ -151,7 +154,7 @@ export function getForecast(
 	lon: number,
 	opts: RequestOptions = {}
 ): Promise<ApiResult<Forecast>> {
-	return getJson(endpoint('/v1/forecast', lat, lon, opts.base), isForecast, opts);
+	return getJson(endpoint('/v1/forecast', lat, lon, opts), isForecast, opts);
 }
 
 export interface FailureCopy {
@@ -179,6 +182,13 @@ export function describeFailure(f: ApiFailure): FailureCopy {
 			return { title: 'Cancelled', detail: 'The request was cancelled.', retryAfterSeconds: null };
 		case 'http': {
 			const retryAfterSeconds = f.retryAfterSeconds;
+			if (f.code === 'invalid_shoveled_at') {
+				return {
+					title: "That shovelling time doesn't look right",
+					detail: 'Pick a time within the last 72 hours.',
+					retryAfterSeconds
+				};
+			}
 			if (f.status === 400) {
 				return {
 					title: "That location doesn't look right",

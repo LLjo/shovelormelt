@@ -11,6 +11,8 @@
 // Scenarios: wet_then_freeze, powder_then_mild, melts, slush_then_snow, snow_until_afternoon
 // (default), heavy_snowfall, steady_freeze, no_snow. By verdict: skip_it_melts (melts), shovel_now
 // (steady_freeze), shovel_later (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow.
+// `shoveled_at` is validated like the API does (now, or RFC 3339 within the last 72 h) and echoed;
+// the answer is then the scenario with the snow cleared at 18:00, whatever time was given.
 // Errors: rate_limited, upstream_invalid, forecast_stale, daily_capacity (the daily cap of weather
 // service calls, until 00:00 UTC), slow (the default after 3 s), forecast_error (verdict OK,
 // forecast 502).
@@ -78,13 +80,30 @@ function shift(value, ms) {
 	return value;
 }
 
-/** The snapshot for `name`, moved by whole days to today, at `lat`/`lon`. */
-function build(name, lat, lon) {
-	const { verdict, forecast } = SNAPSHOT.scenarios[name];
+/** The snapshot for `name`, moved by whole days to today, at `lat`/`lon`; cleared with `shoveled`. */
+function build(name, lat, lon, shoveled) {
+	const scenario = SNAPSHOT.scenarios[name];
+	const { verdict, forecast } = shoveled ? scenario.shoveled : scenario;
 	const day = (ms) => Math.floor((ms + OFFSET_MINUTES * 60_000) / DAY_MS);
 	const ms = (day(Date.now()) - day(Date.parse(SNAPSHOT.generated_at))) * DAY_MS;
 	const at = { latitude: lat, longitude: lon };
+	if (shoveled) at.shoveled_at = local(shoveled);
 	return { verdict: { ...shift(verdict, ms), ...at }, forecast: { ...shift(forecast, ms), ...at } };
+}
+
+/** `shoveled_at` as the API reads it: UTC milliseconds, null when absent, or an error message. */
+function shoveledAt(value) {
+	if (value === null || value.trim() === '') return { ms: null };
+	const now = Date.now();
+	const raw = value.trim();
+	const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
+	const ms = raw.toLowerCase() === 'now' ? now : rfc3339.test(raw) ? Date.parse(raw) : NaN;
+	if (!Number.isFinite(ms)) {
+		return { error: `shoveled_at must be now or an RFC 3339 time with an offset; got "${raw}"` };
+	}
+	if (ms < now - 72 * 3_600_000) return { error: 'shoveled_at must be within the last 72 hours' };
+	if (ms > now + 5 * 60_000) return { error: 'shoveled_at is in the future' };
+	return { ms: Math.floor(Math.min(ms, now) / 1000) * 1000 };
 }
 
 const CORS = {
@@ -131,6 +150,11 @@ const server = createServer(async (req, res) => {
 		});
 	}
 
+	const shoveled = shoveledAt(url.searchParams.get('shoveled_at'));
+	if (shoveled.error) {
+		return send(res, 400, { error: 'invalid_shoveled_at', message: shoveled.error });
+	}
+
 	const error = ERRORS[SCENARIO];
 	if (error) {
 		const [status, code, message] = error;
@@ -147,7 +171,7 @@ const server = createServer(async (req, res) => {
 	if (SCENARIO === 'slow') await new Promise((r) => setTimeout(r, 3000));
 
 	const name = BY_VERDICT[SCENARIO] ?? (SNAPSHOT.scenarios[SCENARIO] ? SCENARIO : DEFAULT);
-	const data = build(name, lat, lon);
+	const data = build(name, lat, lon, shoveled.ms);
 	send(res, 200, url.pathname === '/v1/verdict' ? data.verdict : data.forecast, {
 		'X-Cache': 'MISS'
 	});

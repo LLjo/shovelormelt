@@ -63,9 +63,14 @@ fn write_web_mock() {
             assert_eq!(r.status, 200, "{name}: {}", r.body);
             body(&r)
         };
+        // `shoveled`: the same forecast with the snow cleared now.
         let pair = serde_json::json!({
             "verdict": answer("/v1/verdict?lat=59.33&lon=18.07"),
             "forecast": answer("/v1/forecast?lat=59.33&lon=18.07"),
+            "shoveled": {
+                "verdict": answer("/v1/verdict?lat=59.33&lon=18.07&shoveled_at=now"),
+                "forecast": answer("/v1/forecast?lat=59.33&lon=18.07&shoveled_at=now"),
+            },
         });
         scenarios.insert(name.to_string(), pair);
     }
