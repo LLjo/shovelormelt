@@ -179,6 +179,8 @@ export function headline(v: Verdict): Headline {
 	switch (v.verdict) {
 		case 'no_snow':
 			return { title: 'Nothing to shovel', detail: null };
+		case 'no_need':
+			return { title: 'No need to shovel', detail: null };
 		case 'skip_it_melts':
 			return meltHeadline(v);
 		case 'shovel_now':

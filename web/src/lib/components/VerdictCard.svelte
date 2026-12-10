@@ -61,6 +61,7 @@
 	// Literal class strings so Tailwind picks them up.
 	const COLORS: Record<VerdictKind, string> = {
 		no_snow: 'bg-base-300 text-base-content',
+		no_need: 'bg-success text-success-content',
 		skip_it_melts: 'bg-success text-success-content',
 		shovel_now: 'bg-warning text-warning-content',
 		shovel_later: 'bg-info text-info-content',

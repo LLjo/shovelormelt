@@ -9,8 +9,9 @@
 //   cd api && cargo test -- --ignored write_web_mock
 //
 // Scenarios: wet_then_freeze, powder_then_mild, melts, slush_then_snow, snow_until_afternoon
-// (default), heavy_snowfall, steady_freeze, no_snow. By verdict: skip_it_melts (melts), shovel_now
-// (steady_freeze), shovel_later (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow.
+// (default), heavy_snowfall, light_powder, steady_freeze, no_snow. By verdict: no_need
+// (light_powder), skip_it_melts (melts), shovel_now (steady_freeze), shovel_later
+// (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow.
 // `shoveled_at` is validated like the API does (now, or RFC 3339 within the last 72 h) and echoed;
 // the answer is then the scenario with the snow cleared at 18:00, whatever time was given.
 // Errors: rate_limited, upstream_invalid, forecast_stale, daily_capacity (the daily cap of weather
@@ -31,6 +32,7 @@ const SNAPSHOT = JSON.parse(
 	readFileSync(new URL('./mock-scenarios.json', import.meta.url), 'utf8')
 );
 const BY_VERDICT = {
+	no_need: 'light_powder',
 	skip_it_melts: 'melts',
 	shovel_now: 'steady_freeze',
 	shovel_later: 'snow_until_afternoon',

@@ -14,7 +14,7 @@ rest:
       - name: "Shovel or melt"
         unique_id: shovelormelt_verdict
         icon: mdi:snowflake-melt
-        # no_snow, skip_it_melts, shovel_now, shovel_later or shovel_twice
+        # no_snow, no_need, skip_it_melts, shovel_now, shovel_later or shovel_twice
         value_template: "{{ value_json.verdict }}"
         json_attributes:
           - plan
@@ -30,8 +30,9 @@ This creates `sensor.shovel_or_melt`. Its state is the verdict:
 
 | State | Meaning |
 | --- | --- |
-| `no_snow` | Too little to shovel for the next 48 hours: under about 1 cm of fresh snow or 1 mm of ice. |
-| `skip_it_melts` | There is snow, but it melts before shovelling pays off. `melt_by` says when. |
+| `no_snow` | A trace at most for the next 48 hours: about 1 cm of fresh snow, or a third of a millimetre of ice. |
+| `no_need` | There is snow, but it is not worth shovelling: under about 3 cm of light powder (a broom will do) or 1 mm of ice, or snow that stays and costs about as much to clear as to leave. |
+| `skip_it_melts` | There is snow to clear, but it melts before shovelling pays off. `melt_by` says when. |
 | `shovel_now` | The first pass is now or within 2 hours. |
 | `shovel_later` | One pass, later. `plan` says when. |
 | `shovel_twice` | Two or more passes, the first one later. |
@@ -42,8 +43,8 @@ The attributes are:
 | --- | --- | --- |
 | `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder", "snow_stops": true}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for a 50 m² driveway. `snow_stops`: the snow stops at that time. |
 | `snow_condition_now` | `slush` | `powder`, `wet`, `slush`, `crust` or `ice`. `null` with no snow on the ground. |
-| `melt_by` | `2026-12-11T13:00:00+01:00` | For `skip_it_melts`: from this hour on, too little is left to shovel. It can be more than 48 hours ahead. `null` otherwise. |
-| `confidence` | `0.77` | 0 to 1: how often the same plan wins when the forecast is a little off. |
+| `melt_by` | `2026-12-11T13:00:00+01:00` | For `skip_it_melts`: from this hour on, too little is left to clear. It can be more than 48 hours ahead. `null` otherwise. |
+| `confidence` | `0.77` | 0 to 1: how likely the same plan wins when the forecast is a little off. |
 | `reason` | `Shovel tomorrow after 15:00, when the snow stops. …` | One to three sentences, ready for a notification. |
 | `current_snow_cm` | `10.0` | Snow on the ground now. |
 | `new_snow_next_24h_cm` | `6.0` | Snowfall forecast for the next 24 hours. |
@@ -129,7 +130,7 @@ This creates `sensor.next_shovel_time`. It is `unknown` when there is nothing to
 
 ## Automation: tell me when it is time to shovel
 
-This automation sends a notification when the first pass of the plan is due: when its time comes, or right away when a poll brings a plan that says "now". It sends nothing when the snow will melt. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
+This automation sends a notification when the first pass of the plan is due: when its time comes, or right away when a poll brings a plan that says "now". It sends nothing when the plan is to leave the snow (it melts, or it is not worth it). Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
 
 ```yaml
 automation:
@@ -163,7 +164,7 @@ To be told 30 minutes early, compare `as_datetime(at) - timedelta(minutes=30) <=
 
 When the API is unreachable, the sensors become `unavailable` and then come back, which can notify again. The 3-hour condition stops most repeats.
 
-There is no confidence filter on purpose. `confidence` says how often the same plan (the same number of passes, each within 3 hours) wins when the forecast is a little off. In a long, heavy snowfall it is often low because the best times move around, not because you can skip shovelling. To skip shaky plans anyway, add:
+There is no confidence filter on purpose. `confidence` says how likely the same plan (the same number of passes, each within 3 hours) wins when the forecast is a little off. In a long, heavy snowfall it is often low because the best times move around, not because you can skip shovelling. To skip shaky plans anyway, add:
 
 ```yaml
       - condition: numeric_state

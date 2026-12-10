@@ -1,9 +1,10 @@
 //! The product owner's examples, edge cases, monotonicity and the CPU budget.
 //! Nothing in the engine knows these scenarios: each plan falls out of the model.
 
-use chrono::NaiveTime;
+use chrono::{FixedOffset, NaiveTime};
 
 mod inputs;
+mod leave_it;
 mod sanity;
 mod shoveled;
 
@@ -30,7 +31,10 @@ fn assert_well_formed(v: &Verdict) {
     assert!(v.alternatives.iter().all(|a| a.plan != v.plan));
     assert_eq!(
         v.plan.is_empty(),
-        matches!(v.verdict, VerdictKind::NoSnow | VerdictKind::SkipItMelts)
+        matches!(
+            v.verdict,
+            VerdictKind::NoSnow | VerdictKind::NoNeed | VerdictKind::SkipItMelts
+        )
     );
     assert_eq!(v.melt_by.is_some(), v.verdict == VerdictKind::SkipItMelts);
 }
@@ -179,7 +183,9 @@ fn a_steady_freeze_means_shovel_now() {
     assert_eq!(v.current_snow_cm, 10.0);
     assert!(v.confidence > 0.9, "confidence {}", v.confidence);
     assert!(v.reason.contains("below freezing"), "{}", v.reason);
-    assert_eq!(v.alternatives[0].plan, vec![], "the contrast is leaving it");
+    // Leaving it means the same shovelling later, so it is no alternative to show (#12); the
+    // reason still says why not.
+    assert!(v.alternatives.iter().all(|a| !a.plan.is_empty()));
 }
 
 #[test]
@@ -231,7 +237,7 @@ fn a_melt_followed_by_fresh_snow_is_not_a_melt() {
 }
 
 #[test]
-fn freezing_rain_on_snow_is_cleared_before_it_glazes() {
+fn freezing_rain_on_snow_is_cleared_once_with_the_glaze() {
     let f = fixture(
         |_| Some(5.0),
         |rel, _| match rel {
@@ -241,13 +247,21 @@ fn freezing_rain_on_snow_is_cleared_before_it_glazes() {
     );
     let v = assess(&f, now());
     assert_well_formed(&v);
-    assert!(hours_from_now(v.plan[0].at) < 8, "{:?}", v.plan);
     let glazed = v
         .hourly_projection
         .iter()
         .find(|p| p.time == at(11, 8))
         .unwrap();
     assert_eq!(glazed.condition, Some(Condition::Ice));
+    // Clearing the snow before the freezing rain leaves the glaze on the pavement to chip off:
+    // as much work as clearing both at once (#12 lets the tie go to fewer passes; before, the
+    // snow was cleared first). Either way the ice goes as soon as the rain stops.
+    let [pass] = v.plan.as_slice() else {
+        panic!("one pass: {:?}", v.plan)
+    };
+    assert_eq!(pass.condition, Condition::Ice);
+    assert!((12..=14).contains(&hours_from_now(pass.at)), "{}", pass.at);
+    assert!(v.reason.contains("saves little"), "{}", v.reason);
 }
 
 #[test]
@@ -318,12 +332,15 @@ fn settling_is_never_melting() {
             },
         )
     };
-    // 1.5 kg/m², 2 cm of fluff that settles to about 1 cm: it stays, so it is shovelled.
+    // 4.3 kg/m², 6 cm of fluff that settles to about 3 cm: it stays, so it is shovelled.
+    let v = assess(&light(3.0), now());
+    assert_well_formed(&v);
+    assert!(!v.plan.is_empty(), "{:?}: {}", v.verdict, v.reason);
+    // 1.4 kg/m², 2 cm that settles to 1 cm: not worth a pass, and it does not melt either.
     let v = assess(&light(1.0), now());
     assert_well_formed(&v);
-    assert_ne!(v.verdict, VerdictKind::SkipItMelts, "{}", v.reason);
-    assert!(!v.plan.is_empty());
-    // 0.7 kg/m²: too little to shovel from the start, even when it is 1 cm deep.
+    assert_eq!(v.verdict, VerdictKind::NoNeed, "{}", v.reason);
+    // 0.7 kg/m²: a trace from the start, even when it is 1 cm deep.
     let v = assess(&light(0.5), now());
     assert_eq!(v.verdict, VerdictKind::NoSnow, "{}", v.reason);
     assert!(v.hourly_projection[0].snow_depth_cm >= 0.9);

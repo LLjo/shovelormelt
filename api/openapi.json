@@ -225,8 +225,8 @@
           "generated_at": { "type": "string", "format": "date-time", "description": "When this verdict was computed (UTC)." },
           "verdict": {
             "type": "string",
-            "enum": ["no_snow", "skip_it_melts", "shovel_now", "shovel_later", "shovel_twice"],
-            "description": "The plan in one word. `no_snow`: too little snow or ice to shovel for the next 48 h (under 1 kg/m² of frozen water: about 1 cm of fresh snow or 1 mm of ice). `skip_it_melts`: there is enough to shovel, and the cheapest plan is to leave it because it melts before the forecast ends (see `melt_by`). `shovel_now`: the first pass is within 2 hours. `shovel_later`: one pass, later. `shovel_twice`: two or more passes, the first one later than 2 hours from now."
+            "enum": ["no_snow", "no_need", "skip_it_melts", "shovel_now", "shovel_later", "shovel_twice"],
+            "description": "The plan in one word. `no_snow`: a trace at most for the next 48 h (about 1 cm of fresh snow, or a third of a millimetre of ice). `no_need`: there is snow, and the plan is to leave it: too little to bother (under about 3 cm of fresh powder or 1 mm of ice: a broom will do), or snow that stays and would cost about as much to clear. `skip_it_melts`: there is snow to clear, and the plan is to leave it because it melts down to too little before the forecast ends (see `melt_by`). `shovel_now`: the first pass is within 2 hours. `shovel_later`: one pass, later. `shovel_twice`: two or more passes, the first one later than 2 hours from now."
           },
           "plan": {
             "type": "array",
@@ -241,19 +241,19 @@
           "alternatives": {
             "type": "array",
             "maxItems": 2,
-            "description": "Plans that lost, for comparison. The first is the one `reason` compares against (waiting, going sooner, fewer passes, leaving it, or shovelling when the plan is to leave it); the second is the cheapest other one.",
+            "description": "Plans that lost, for comparison, each taking more than 10 % more or less effort than the plan: one that takes about the same effort is not shown. Usually the first is the one `reason` compares against (waiting, going sooner, fewer passes, leaving it, or shovelling when the plan is to leave it), and the second is the cheapest other one. Can be empty.",
             "items": { "$ref": "#/components/schemas/Alternative" }
           },
           "melt_by": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "For `skip_it_melts`: from this hour on, too little is left to shovel. It can lie after the 48 h horizon, within the forecast. Null otherwise."
+            "description": "For `skip_it_melts`: from this hour on, too little is left to clear (under about 3 cm of fresh powder or 1 mm of ice). It can lie after the 48 h horizon, within the forecast. Null otherwise."
           },
           "confidence": {
             "type": "number",
             "minimum": 0,
             "maximum": 1,
-            "description": "How often the same plan wins across 13 perturbed forecasts (temperature ±0.5 and ±1.5 °C, snowfall ±30 %), lowered when the forecast is short or reports no snow depth."
+            "description": "How likely the same plan wins across 13 perturbed forecasts (temperature ±0.5 and ±1.5 °C, snowfall ±30 %), each weighted by how likely that error is, lowered when the forecast is short or reports no snow depth."
           },
           "current_snow_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground now. With `shoveled_at`, the simulated depth of what fell since the snow was cleared, as it lies now (fresh snow lies deeper than the forecast's snowfall, and settles and melts)." },
           "new_snow_next_24h_cm": { "type": "number", "minimum": 0, "description": "Snowfall forecast for the next 24 hours." },
@@ -270,38 +270,32 @@
           "generated_at": "2026-12-10T17:00:00Z",
           "verdict": "shovel_later",
           "plan": [
-            { "at": "2026-12-10T23:00:00+01:00", "expected_effort": 27.73, "depth_cm": 4.85, "condition": "wet", "snow_stops": false }
+            { "at": "2026-12-10T22:00:00+01:00", "expected_effort": 29.91, "depth_cm": 5.44, "condition": "wet", "snow_stops": true }
           ],
           "snow_condition_now": null,
           "alternatives": [
             {
-              "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 42.49, "depth_cm": 4.72, "condition": "crust", "snow_stops": false }],
-              "expected_effort": 42.49
+              "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 46.97, "depth_cm": 5.18, "condition": "crust", "snow_stops": false }],
+              "expected_effort": 46.97
             },
-            {
-              "plan": [
-                { "at": "2026-12-10T19:00:00+01:00", "expected_effort": 17.89, "depth_cm": 1.27, "condition": "wet", "snow_stops": false },
-                { "at": "2026-12-10T23:00:00+01:00", "expected_effort": 24.15, "depth_cm": 3.64, "condition": "wet", "snow_stops": false }
-              ],
-              "expected_effort": 42.05
-            }
+            { "plan": [], "expected_effort": 46.75 }
           ],
           "melt_by": null,
-          "confidence": 0.92,
+          "confidence": 0.97,
           "current_snow_cm": 0.0,
           "new_snow_next_24h_cm": 6.0,
           "shoveled_at": null,
-          "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
+          "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then."
         }
       },
       "PlannedPass": {
         "type": "object",
-        "description": "One shovel pass, described over the 13 versions of the forecast the plan was priced on. A pass can go where only the colder versions have snow. `condition` is the forecast's as is, unless that has almost nothing to clear at the pass; then it is the most common one among the versions that do.",
+        "description": "One shovel pass, described over the 13 versions of the forecast the plan was priced on. A pass goes only where the forecast as is has snow, ice or slush, and `condition` is the forecast's as is.",
         "additionalProperties": false,
         "required": ["at", "expected_effort", "depth_cm", "condition", "snow_stops"],
         "properties": {
           "at": { "type": "string", "format": "date-time", "description": "When to shovel, on the hour, with the location's UTC offset. The current hour means now." },
-          "expected_effort": { "type": "number", "minimum": 0, "description": "Roughly minutes of work for a 50 m² driveway. Only comparisons between plans are meaningful." },
+          "expected_effort": { "type": "number", "minimum": 0, "description": "Roughly minutes of work for a 50 m² driveway: a broom's for light snow, a shovel's for more. Only comparisons between plans are meaningful." },
           "depth_cm": { "type": "number", "minimum": 0.1, "description": "Snow depth to clear: the mean over the versions of the forecast, and at least 0.1 cm. It can be more than `hourly_projection` shows, which is the forecast as is. Ice and wet snow can be worth clearing under 1 cm." },
           "condition": { "$ref": "#/components/schemas/SnowCondition" },
           "snow_stops": { "type": "boolean", "description": "It snows until this time and stays dry for at least 6 hours after it: shovel after the snow stops." }
@@ -372,7 +366,7 @@
             "anyOf": [{ "$ref": "#/components/schemas/SnowCondition" }, { "type": "null" }],
             "description": "What the snow is like. Null when there is none."
           },
-          "shovel_effort": { "type": "number", "minimum": 0, "description": "The effort to clear it at this hour, as in `PlannedPass.expected_effort`. 0 when there is too little to shovel." }
+          "shovel_effort": { "type": "number", "minimum": 0, "description": "The effort to clear it at this hour, as in `PlannedPass.expected_effort`. 0 for a trace (about 1 cm of fresh snow or less)." }
         }
       },
       "Health": {
