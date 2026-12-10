@@ -4,7 +4,7 @@ name: Deploy
 # Pull requests from this repository get an API preview Worker on workers.dev.
 on:
   push:
-    branches: [main, "devops/issue-6-**"] # TEMP: first deploy from this branch; workflow_dispatch needs the file on main
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
