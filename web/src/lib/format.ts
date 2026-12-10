@@ -241,18 +241,26 @@ export function headline(v: Verdict): Headline {
  * "On the ground".
  */
 export function cleared(v: Verdict): string | null {
+	const when = clearedWhen(v);
+	const fell = newSnowSince(v);
+	return when && `Cleared ${when} · ${fell ? `${fell} of new snow` : 'no new snow'} since`;
+}
+
+/** When the user cleared the snow: `"at 08:00"`, `"yesterday at 22:00"`, `"Tue at 07:00"`. */
+export function clearedWhen(v: Verdict): string | null {
 	const t = v.shoveled_at === null ? null : parseTime(v.shoveled_at);
 	if (!t) return null;
 	const p = localParts(t.utcMs, t.offsetMinutes);
 	const hhmm = `${pad(p.hh)}:${pad(p.mm)}`;
 	const days = daysFrom(t, v.generated_at);
-	let when = `${weekday(p.weekday).slice(0, 3)} at ${hhmm}`;
-	if (days === 0) when = `at ${hhmm}`;
-	else if (days === -1) when = `yesterday at ${hhmm}`;
-	const since = v.current_snow_cm;
-	const fallen =
-		Math.round(since * 10) > 0 ? `${formatCm(since)} of new snow since` : 'no new snow since';
-	return `Cleared ${when} · ${fallen}`;
+	if (days === 0) return `at ${hhmm}`;
+	if (days === -1) return `yesterday at ${hhmm}`;
+	return `${weekday(p.weekday).slice(0, 3)} at ${hhmm}`;
+}
+
+/** `current_snow_cm` after a clearing, all of it new: `"1.4 cm"`, or null under 0.05 cm. */
+export function newSnowSince(v: Verdict): string | null {
+	return Math.round(v.current_snow_cm * 10) > 0 ? formatCm(v.current_snow_cm) : null;
 }
 
 /**

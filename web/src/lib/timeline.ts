@@ -1,11 +1,19 @@
-import { SNOW_CONDITIONS, type ProjectedHour, type SnowCondition, type Verdict } from './api.ts';
+import {
+	SNOW_CONDITIONS,
+	type ProjectedHour,
+	type SnowCondition,
+	type Snowfall,
+	type Verdict
+} from './api.ts';
 import { WINDOW_HOURS } from './chart.ts';
 import {
 	CONDITION_LABELS,
 	cleared,
+	clearedWhen,
 	clock,
-	formatEffort,
 	capitalize,
+	formatEffort,
+	newSnowSince,
 	parseTime,
 	relativeDay,
 	roughCm,
@@ -54,20 +62,47 @@ function degrees(t: number): string {
 	return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r)} °C`;
 }
 
-/** The snow now: what lies there (or what fell since the user cleared it), and whether it snows. */
+/**
+ * The snow now: what lies there, and whether it snows. After the user cleared it, the same
+ * time and depth as Details' "Cleared at 08:00 · 1.4 cm of new snow since".
+ */
 function nowText(v: Verdict, snowing: boolean, endless: boolean): string {
-	const since = cleared(v);
+	const when = clearedWhen(v);
+	const fell = newSnowSince(v);
 	const cm = Math.round(v.current_snow_cm * 10) / 10;
 	const lies = `${roughCm(cm)} of ${condition(v.snow_condition_now)}`;
 	let text: string;
-	if (since) text = snowing ? `Snowing. ${since}` : since;
+	if (when && snowing) {
+		text = fell
+			? `Snowing: ${fell} of new snow since you cleared it ${when}`
+			: `Snowing, nothing on the ground yet since you cleared it ${when}`;
+	} else if (when) text = cleared(v) ?? '';
 	else if (snowing)
 		text = cm > 0 ? `Snowing, ${lies} so far` : 'Snowing, nothing on the ground yet';
 	else if (cm > 0) text = `${lies} on the ground`;
 	else text = 'No snow on the ground';
 	if (endless) text += ', and still falling when the forecast ends';
-	else if (!snowing && !since && cm > 0 && v.snowfall.length === 0) text += ', no more on the way';
+	else if (!snowing && !when && cm > 0 && v.snowfall.length === 0) text += ', no more on the way';
 	return text;
+}
+
+/**
+ * When a spell stops: how much fell and how deep it lies, which differ (fresh powder lies
+ * deeper than its snowfall); after a pass during it, only what lies since.
+ */
+function stopText(v: Verdict, s: Snowfall): string {
+	const from = parseTime(s.from)?.utcMs ?? -Infinity;
+	const until = s.until === null ? Infinity : (parseTime(s.until)?.utcMs ?? Infinity);
+	const passed = v.plan.some((p) => {
+		const t = parseTime(p.at)?.utcMs ?? -Infinity;
+		return t > from && t < until;
+	});
+	const fell = roughCm(s.snowfall_cm);
+	const deep = roughCm(s.depth_cm);
+	if (passed)
+		return s.depth_cm >= 0.05 ? `Snow stops, about ${deep} since the last pass` : 'Snow stops';
+	if (s.depth_cm < 0.05 || fell === deep) return `Snow stops after about ${fell}`;
+	return `Snow stops after about ${fell}, ${deep} deep on the ground`;
 }
 
 /**
@@ -121,8 +156,7 @@ export function timeline(v: Verdict, hours: ProjectedHour[] | null): Step[] {
 			events.push({ at: at(s.from), iso: s.from, rank: 1, text, action: false });
 		}
 		if (s.until !== null) {
-			const text = s.depth_cm >= 0.05 ? `Snow stops at about ${roughCm(s.depth_cm)}` : 'Snow stops';
-			events.push({ at: at(s.until), iso: s.until, rank: 2, text, action: false });
+			events.push({ at: at(s.until), iso: s.until, rank: 2, text: stopText(v, s), action: false });
 		}
 	}
 
@@ -171,17 +205,14 @@ export function timeline(v: Verdict, hours: ProjectedHour[] | null): Step[] {
 	}
 
 	events.sort((a, b) => a.at - b.at || a.rank - b.rank);
+	// "Now" once; a step at the same time as the one before is "Then".
+	const when = (e: Event) => Math.max(e.at, nowMs);
 	return events.map((e, i) => {
 		const before = events[i - 1];
-		if (e.at <= nowMs) return { time: 'Now', day: '', text: e.text, action: e.action };
-		if (e.iso === null || (before && before.at === e.at)) {
-			return { time: 'Then', day: '', text: e.text, action: e.action };
-		}
-		return {
-			time: clock(e.iso),
-			day: capitalize(relativeDay(e.iso, v.generated_at)),
-			text: e.text,
-			action: e.action
-		};
+		const step = (time: string, day = '') => ({ time, day, text: e.text, action: e.action });
+		if (before && when(before) === when(e)) return step('Then');
+		if (when(e) === nowMs) return step('Now');
+		if (e.iso === null) return step('Then');
+		return step(clock(e.iso), capitalize(relativeDay(e.iso, v.generated_at)));
 	});
 }

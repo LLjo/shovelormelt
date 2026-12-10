@@ -32,7 +32,7 @@
 			</span>
 			<p
 				class="mb-3 rounded-box px-3 py-2 text-pretty lg:mb-0 {step.action
-					? 'bg-primary font-semibold text-primary-content'
+					? 'bg-(--step-action) font-semibold text-primary-content'
 					: 'bg-base-200'}"
 			>
 				{#if step.action}<span class="sr-only">Your step: </span>{/if}{step.text}
