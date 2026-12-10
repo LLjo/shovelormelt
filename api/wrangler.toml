@@ -1,0 +1,6 @@
+name = "shovelormelt-api"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-01-01"
+
+[build]
+command = "worker-build --release"
