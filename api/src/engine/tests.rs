@@ -1,86 +1,13 @@
-//! Fixture forecasts for each verdict.
+//! The product owner's examples, edge cases, monotonicity and the CPU budget.
+//! Nothing in the engine knows these scenarios: each plan falls out of the model.
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
+use chrono::NaiveTime;
 
+mod inputs;
+mod sanity;
+
+use super::scenarios::*;
 use super::*;
-use crate::weather::{Forecast, Hour};
-
-/// Weather for one fixture hour.
-#[derive(Clone, Copy)]
-struct W {
-    temp: f64,
-    snowfall: f64,
-    rain: f64,
-    sun: f64,
-}
-
-fn dry(temp: f64) -> W {
-    W {
-        temp,
-        snowfall: 0.0,
-        rain: 0.0,
-        sun: 0.0,
-    }
-}
-
-const OFFSET: i32 = 3600;
-
-/// 18:00 local (UTC+1) on 2026-12-10.
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 12, 10, 17, 0, 0).unwrap()
-}
-
-fn local(day: u32, hour: u32) -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 12, day)
-        .unwrap()
-        .and_hms_opt(hour, 0, 0)
-        .unwrap()
-}
-
-fn at(day: u32, hour: u32) -> DateTime<FixedOffset> {
-    local(day, hour)
-        .and_local_timezone(FixedOffset::east_opt(OFFSET).unwrap())
-        .unwrap()
-}
-
-/// Shaped like an Open-Meteo response with `past_days=1, forecast_days=3`: hourly from
-/// 2026-12-09 00:00 to 2026-12-12 23:00 local. `depth` and `weather` get the hour's
-/// offset from 2026-12-10 18:00 (negative in the past); `weather` also gets its time.
-fn fixture(
-    depth: impl Fn(i64) -> Option<f64>,
-    weather: impl Fn(i64, NaiveDateTime) -> W,
-) -> Forecast {
-    let hours = (0..96)
-        .map(|i| {
-            let time = local(9, 0) + Duration::hours(i);
-            let rel = (time - local(10, 18)).num_hours();
-            let w = weather(rel, time);
-            Hour {
-                time,
-                temperature_c: w.temp,
-                precipitation_mm: w.rain + w.snowfall / 0.7,
-                rain_mm: w.rain,
-                snowfall_cm: w.snowfall,
-                snow_depth_cm: depth(rel),
-                shortwave_radiation_wm2: w.sun,
-                wind_speed_kmh: Some(10.0),
-                dew_point_c: Some(w.temp - 2.0),
-            }
-        })
-        .collect();
-    Forecast {
-        utc_offset_seconds: OFFSET,
-        hours,
-    }
-}
-
-/// Daytime sunshine shaped like a December day at mid-latitudes.
-fn sun_at(time: NaiveDateTime, peak_wm2: f64) -> f64 {
-    match time.hour() {
-        9..=15 => peak_wm2 * (1.0 - (time.hour() as f64 - 12.0).abs() / 4.0),
-        _ => 0.0,
-    }
-}
 
 fn assert_well_formed(v: &Verdict) {
     assert!(
@@ -89,166 +16,197 @@ fn assert_well_formed(v: &Verdict) {
         v.confidence
     );
     assert!(!v.reason.is_empty());
-    assert!(v.hourly_projection.iter().all(|p| p.snow_depth_cm >= 0.0));
-    assert!(v.hourly_projection.iter().all(|p| p.melt_cm >= 0.0));
+    for p in &v.hourly_projection {
+        assert!(p.snow_depth_cm >= 0.0 && p.swe_kg_m2 >= 0.0 && p.melt_cm >= 0.0);
+        assert!(p.shovel_effort >= 0.0);
+    }
+    for p in &v.plan {
+        assert!(p.depth_cm > 0.0, "a pass on {} cm", p.depth_cm);
+        assert!(p.expected_effort > 0.0);
+    }
+    assert!(v.plan.windows(2).all(|w| w[0].at < w[1].at));
+    assert!(v.alternatives.len() <= 2);
+    assert!(v.alternatives.iter().all(|a| a.plan != v.plan));
+    assert_eq!(
+        v.plan.is_empty(),
+        matches!(v.verdict, VerdictKind::NoSnow | VerdictKind::SkipItMelts)
+    );
+    assert_eq!(v.melt_by.is_some(), v.verdict == VerdictKind::SkipItMelts);
+}
+
+fn hours_from_now(t: DateTime<FixedOffset>) -> i64 {
+    (t.naive_local() - local(10, 18)).num_hours()
+}
+
+// --- The product owner's examples ---
+
+#[test]
+fn wet_snow_then_a_freeze_is_shovelled_before_it_freezes() {
+    let v = assess(&wet_then_freeze(), now());
+    assert_well_formed(&v);
+    assert_eq!(v.verdict, VerdictKind::ShovelLater);
+    let [pass] = v.plan.as_slice() else {
+        panic!("one pass: {:?}", v.plan)
+    };
+    // The snow stops at 22:00 and the freeze starts at midnight. Shovelling at 22:00 and at
+    // 23:00 cost the same to within 8 seconds, so this asks for what matters, not the hour:
+    // the snow is cleared once it stops and while it is still wet, before the pack refreezes.
+    let refrozen = v
+        .hourly_projection
+        .iter()
+        .find(|p| p.condition >= Some(Condition::Crust))
+        .expect("it freezes");
+    assert!(
+        pass.at >= at(10, 22) && pass.at <= refrozen.time,
+        "{} (crust from {})",
+        pass.at,
+        refrozen.time
+    );
+    assert!(v.reason.contains("before it freezes"), "{}", v.reason);
+    assert_eq!(pass.condition, Condition::Wet);
+    // Waiting costs more: the projection turns to crust.
+    let frozen = v
+        .hourly_projection
+        .iter()
+        .find(|p| p.time == at(11, 6))
+        .unwrap();
+    assert_eq!(frozen.condition, Some(Condition::Crust));
+    assert!(frozen.shovel_effort > 1.3 * pass.expected_effort);
+    assert!(v.reason.contains("freezes"), "{}", v.reason);
 }
 
 #[test]
-fn steady_freeze_means_shovel() {
-    let f = fixture(
-        |_| Some(10.0),
-        |_, t| W {
-            sun: sun_at(t, 250.0),
-            ..dry(-6.0)
-        },
-    );
-    let v = assess(&f, now());
+fn powder_before_a_mild_spell_is_shovelled_while_light() {
+    let v = assess(&powder_then_mild(), now());
     assert_well_formed(&v);
-    assert_eq!(v.verdict, VerdictKind::Shovel);
-    assert_eq!(v.melt_by, None);
+    assert_eq!(v.snow_condition_now, Some(Condition::Powder));
+    let first = &v.plan[0];
+    // Before the mild spell starts at 05:00 tomorrow.
+    assert!(hours_from_now(first.at) <= 10, "{}", first.at);
+    assert_eq!(first.condition, Condition::Powder);
+    let wet = v
+        .hourly_projection
+        .iter()
+        .find(|p| p.time == at(11, 12))
+        .unwrap();
+    assert_eq!(wet.condition, Some(Condition::Wet));
+    assert!(wet.shovel_effort > first.expected_effort);
+    assert!(v.reason.contains("powder"), "{}", v.reason);
+}
+
+#[test]
+fn snow_that_melts_with_no_more_coming_is_left() {
+    let v = assess(&melts(), now());
+    assert_well_formed(&v);
+    assert_eq!(v.verdict, VerdictKind::SkipItMelts);
+    assert!(v.plan.is_empty());
+    let melt_by = v.melt_by.expect("melts in the horizon");
+    assert!(melt_by > at(11, 6) && melt_by < at(11, 18), "{melt_by}");
+    // Every rejected plan shovels for nothing.
+    assert!(v
+        .alternatives
+        .iter()
+        .all(|a| !a.plan.is_empty() && a.expected_effort > 0.0));
+    assert!(v.reason.contains("melt"), "{}", v.reason);
+}
+
+#[test]
+fn old_slush_under_new_snow_is_shovelled_now() {
+    let v = assess(&slush_then_snow(), now());
+    assert_well_formed(&v);
+    assert_eq!(v.snow_condition_now, Some(Condition::Slush));
+    assert_eq!(v.verdict, VerdictKind::ShovelNow);
+    assert_eq!(v.plan[0].at, at(10, 18));
+    assert_eq!(v.plan[0].condition, Condition::Slush);
+}
+
+#[test]
+fn snow_until_the_afternoon_is_shovelled_once_it_stops() {
+    let v = assess(&snow_until_afternoon(), now());
+    assert_well_formed(&v);
+    assert_eq!(v.verdict, VerdictKind::ShovelLater);
+    let [pass] = v.plan.as_slice() else {
+        panic!("one pass: {:?}", v.plan)
+    };
+    // The last snow falls in the hour to 15:00.
+    assert_eq!(pass.at, at(11, 15));
+    assert!(
+        v.reason.contains("after 15:00, when the snow stops"),
+        "{}",
+        v.reason
+    );
+    // Shovelling in the morning as well costs more.
+    let twice = v
+        .alternatives
+        .iter()
+        .find(|a| a.plan.len() == 2)
+        .expect("a two-pass option");
+    assert!(twice.expected_effort > pass.expected_effort);
+}
+
+#[test]
+fn a_long_heavy_snowfall_takes_more_than_one_pass() {
+    let v = assess(&heavy_snowfall(), now());
+    assert_well_formed(&v);
+    assert_eq!(v.verdict, VerdictKind::ShovelTwice);
+    assert!(v.plan.len() >= 2, "{:?}", v.plan);
+    // The last pass is once the snow stops (Sat 00:00), the others during the snowfall.
+    assert_eq!(v.plan.last().unwrap().at, at(12, 0));
+    assert!(v.plan[0].at < at(12, 0));
+    // Fewer passes cost more effort.
+    let fewer = v
+        .alternatives
+        .iter()
+        .find(|a| a.plan.len() < v.plan.len())
+        .expect("a plan with fewer passes");
+    let total: f64 = v.plan.iter().map(|p| p.expected_effort).sum();
+    assert!(
+        fewer.expected_effort > total,
+        "{} vs {total}",
+        fewer.expected_effort
+    );
+}
+
+// --- Edge cases ---
+
+#[test]
+fn a_steady_freeze_means_shovel_now() {
+    let v = assess(&steady_freeze(), now());
+    assert_well_formed(&v);
+    assert_eq!(v.verdict, VerdictKind::ShovelNow);
+    assert_eq!(v.plan.len(), 1);
     assert_eq!(v.current_snow_cm, 10.0);
     assert!(v.confidence > 0.9, "confidence {}", v.confidence);
     assert!(v.reason.contains("below freezing"), "{}", v.reason);
-    assert!(v.hourly_projection.iter().all(|p| p.snow_depth_cm == 10.0));
-}
-
-#[test]
-fn warm_rain_overnight_means_melt_tonight() {
-    let f = fixture(
-        |_| Some(5.0),
-        |rel, _| match rel {
-            1..=14 => W {
-                rain: 1.5,
-                ..dry(5.0)
-            },
-            r if r > 14 => dry(2.0),
-            _ => dry(-1.0),
-        },
-    );
-    let v = assess(&f, now());
-    assert_well_formed(&v);
-    assert_eq!(v.verdict, VerdictKind::MeltTonight);
-    // 0.75 cm from warmth + 0.15 cm from rain per hour: 5 cm is under 1 cm after 5 h.
-    assert_eq!(v.melt_by, Some(at(10, 23)));
-    assert!(v.reason.contains("rain"), "{}", v.reason);
-    assert!(v.reason.contains("+5 °C"), "{}", v.reason);
-    assert!(v.confidence > 0.7, "confidence {}", v.confidence);
-}
-
-#[test]
-fn thaw_on_day_two_means_melt_soon() {
-    let f = fixture(
-        |_| Some(8.0),
-        |_, t| {
-            if t >= local(12, 0) {
-                W {
-                    sun: sun_at(t, 300.0),
-                    ..dry(4.0)
-                }
-            } else {
-                dry(-4.0)
-            }
-        },
-    );
-    let v = assess(&f, now());
-    assert_well_formed(&v);
-    assert_eq!(v.verdict, VerdictKind::MeltSoon);
-    let melt_by = v.melt_by.expect("melts within the horizon");
-    assert!(melt_by > at(12, 0) && melt_by <= at(12, 18), "{melt_by}");
-    assert_eq!(melt_by.offset().local_minus_utc(), OFFSET);
-    // Nothing melts while it is freezing.
-    assert!(v
-        .hourly_projection
-        .iter()
-        .filter(|p| p.time < at(12, 0))
-        .all(|p| p.snow_depth_cm == 8.0));
+    assert_eq!(v.alternatives[0].plan, vec![], "the contrast is leaving it");
 }
 
 #[test]
 fn no_snow_means_no_snow() {
-    let f = fixture(
-        |_| Some(0.0),
-        |_, t| W {
-            sun: sun_at(t, 200.0),
-            ..dry(2.0)
-        },
-    );
-    let v = assess(&f, now());
+    let v = assess(&no_snow(), now());
     assert_well_formed(&v);
     assert_eq!(v.verdict, VerdictKind::NoSnow);
-    assert_eq!(v.melt_by, None);
+    assert_eq!(v.snow_condition_now, None);
     assert_eq!(v.current_snow_cm, 0.0);
     assert_eq!(v.new_snow_next_24h_cm, 0.0);
+    assert!(v.alternatives.is_empty());
     assert!(v.confidence >= 0.9, "confidence {}", v.confidence);
+    assert!(v.hourly_projection.iter().all(|p| p.snow_depth_cm == 0.0));
 }
 
 #[test]
-fn a_dusting_below_the_threshold_is_no_snow() {
+fn a_dusting_below_the_clearing_depth_is_no_snow() {
     let f = fixture(
         |_| Some(0.0),
         |rel, _| match rel {
-            3..=4 => W {
-                snowfall: 0.3,
-                ..dry(-1.0)
-            },
+            3..=4 => snow(-1.0, 0.3),
             _ => dry(-1.0),
         },
     );
     let v = assess(&f, now());
     assert_well_formed(&v);
     assert_eq!(v.verdict, VerdictKind::NoSnow);
-    assert!(v.confidence < 0.9, "a trace lowers confidence");
-}
-
-#[test]
-fn heavy_snowfall_outweighs_a_mild_thaw() {
-    let f = fixture(
-        |_| Some(2.0),
-        |rel, _| match rel {
-            1..=10 => W {
-                snowfall: 2.5,
-                ..dry(-1.0)
-            },
-            r if r > 10 => dry(3.0),
-            _ => dry(-1.0),
-        },
-    );
-    let v = assess(&f, now());
-    assert_well_formed(&v);
-    assert_eq!(v.verdict, VerdictKind::Shovel);
-    assert!((v.new_snow_next_24h_cm - 25.0).abs() < 1e-9);
-    let peak = v
-        .hourly_projection
-        .iter()
-        .map(|p| p.snow_depth_cm)
-        .fold(0.0, f64::max);
-    assert!((peak - 27.0).abs() < 1e-9, "peak {peak}");
-    assert!(v.reason.contains("25 cm more"), "{}", v.reason);
-}
-
-#[test]
-fn snowfall_then_strong_thaw_melts_after_the_snow_stops() {
-    // Bare ground now, 6 cm tonight, then a warm rainy day tomorrow.
-    let f = fixture(
-        |_| Some(0.0),
-        |rel, _| match rel {
-            1..=6 => W {
-                snowfall: 1.0,
-                ..dry(-1.0)
-            },
-            r if r >= 12 => W {
-                rain: 2.0,
-                ..dry(6.0)
-            },
-            _ => dry(-1.0),
-        },
-    );
-    let v = assess(&f, now());
-    assert_well_formed(&v);
-    assert_eq!(v.current_snow_cm, 0.0);
-    assert_eq!(v.verdict, VerdictKind::MeltSoon);
-    // 1.1 cm/h from 06:00 tomorrow: under 1 cm at 10:00, after tomorrow morning.
-    assert_eq!(v.melt_by, Some(at(11, 10)));
+    assert!(v.reason.contains("too little to shovel"), "{}", v.reason);
 }
 
 #[test]
@@ -256,119 +214,139 @@ fn a_melt_followed_by_fresh_snow_is_not_a_melt() {
     let f = fixture(
         |_| Some(3.0),
         |rel, _| match rel {
-            1..=6 => dry(5.0),
-            20..=24 => W {
-                snowfall: 1.0,
-                ..dry(-3.0)
-            },
+            1..=10 => dry(6.0),
+            20..=24 => snow(-3.0, 1.0),
             _ => dry(-3.0),
         },
     );
     let v = assess(&f, now());
     assert_well_formed(&v);
     assert!(
-        v.hourly_projection
-            .iter()
-            .any(|p| p.snow_depth_cm < CLEAR_DEPTH_CM),
+        v.hourly_projection.iter().any(|p| p.shovel_effort == 0.0),
         "the snow does melt at first"
     );
-    assert_eq!(v.verdict, VerdictKind::Shovel);
-    assert_eq!(v.melt_by, None);
+    assert!(!v.plan.is_empty());
+    assert!(v.plan.iter().all(|p| p.at > at(11, 6)), "{:?}", v.plan);
 }
 
 #[test]
-fn uses_the_snow_depth_at_the_injected_now() {
-    // 10 cm until noon today, bare after that; freezing throughout.
+fn freezing_rain_on_snow_is_cleared_before_it_glazes() {
     let f = fixture(
-        |rel| Some(if rel < -6 { 10.0 } else { 0.0 }),
-        |_, _| dry(-5.0),
+        |_| Some(5.0),
+        |rel, _| match rel {
+            8..=12 => rain(-1.0, 1.5),
+            _ => dry(-4.0),
+        },
     );
-    let morning = Utc.with_ymd_and_hms(2026, 12, 10, 5, 30, 0).unwrap();
-    let evening = now();
-    let early = assess(&f, morning);
-    assert_eq!(early.current_snow_cm, 10.0);
-    assert_eq!(early.verdict, VerdictKind::Shovel);
-    // 05:30 UTC is 06:30 local: the projection starts with the 07:00 hour.
-    assert_eq!(early.hourly_projection[0].time, at(10, 7));
-    assert_eq!(assess(&f, evening).verdict, VerdictKind::NoSnow);
-    // Same inputs, same answer.
-    assert_eq!(assess(&f, evening), assess(&f, evening));
+    let v = assess(&f, now());
+    assert_well_formed(&v);
+    assert!(hours_from_now(v.plan[0].at) < 8, "{:?}", v.plan);
+    let glazed = v
+        .hourly_projection
+        .iter()
+        .find(|p| p.time == at(11, 8))
+        .unwrap();
+    assert_eq!(glazed.condition, Some(Condition::Ice));
 }
 
 #[test]
-fn melt_tonight_window_starts_from_now() {
-    // At 02:00 local, a melt by 12:00 is after 09:00 but within the 12 h minimum window.
+fn snow_that_goes_on_past_the_window_has_not_stopped() {
+    let f = fixture(
+        |_| Some(0.0),
+        |rel, _| if rel >= 1 { snow(-4.0, 0.5) } else { dry(-4.0) },
+    );
+    let v = assess(&f, now());
+    assert_well_formed(&v);
+    assert!(!v.plan.is_empty());
+    assert!(!v.reason.contains("when the snow stops"), "{}", v.reason);
+}
+
+#[test]
+fn a_clear_by_time_pulls_a_pass_before_it() {
+    let prefs = Preferences {
+        clear_by: NaiveTime::from_hms_opt(7, 30, 0),
+    };
+    let v = assess_with(&snow_until_afternoon(), now(), &prefs);
+    assert_well_formed(&v);
+    // Without the deadline the only pass is at 15:00.
+    assert!(v.plan.iter().any(|p| p.at <= at(11, 7)), "{:?}", v.plan);
+    assert_eq!(v.plan.last().unwrap().at, at(11, 15));
+}
+
+#[test]
+fn snow_that_melts_just_after_the_window_is_left() {
+    // 6 cm, frozen for 42 h, then a warm rain that clears it about 3 h past the window.
     let f = fixture(
         |_| Some(6.0),
-        |rel, _| if rel >= -14 { dry(4.0) } else { dry(-2.0) },
+        |rel, _| if rel >= 42 { rain(8.0, 2.0) } else { dry(-1.0) },
     );
-    let two_am = Utc.with_ymd_and_hms(2026, 12, 10, 1, 0, 0).unwrap();
-    let v = assess(&f, two_am);
-    assert_eq!(v.verdict, VerdictKind::MeltTonight);
-    assert_eq!(v.melt_by, Some(at(10, 12)));
-}
-
-#[test]
-fn missing_depth_counts_as_bare_ground_with_less_confidence() {
-    let f = fixture(|_| None, |_, _| dry(-5.0));
     let v = assess(&f, now());
     assert_well_formed(&v);
-    assert_eq!(v.verdict, VerdictKind::NoSnow);
-    assert!(v.confidence < 0.7, "confidence {}", v.confidence);
+    assert_eq!(v.verdict, VerdictKind::SkipItMelts, "{}", v.reason);
+    let melt_by = v.melt_by.unwrap();
+    assert!(hours_from_now(melt_by) > HORIZON_HOURS, "{melt_by}");
 }
 
 #[test]
-fn no_future_hours_is_a_low_confidence_shovel() {
-    let mut f = fixture(|_| Some(5.0), |_, _| dry(3.0));
-    f.hours.retain(|h| h.time <= local(10, 18));
+fn freezing_rain_on_bare_ground_is_ice_not_no_snow() {
+    // 8.4 mm of freezing rain: under 1 cm of glaze, but 8 kg/m² of ice.
+    let f = fixture(
+        |_| Some(0.0),
+        |rel, _| match rel {
+            2..=8 => rain(-1.0, 1.2),
+            _ => dry(-5.0),
+        },
+    );
     let v = assess(&f, now());
     assert_well_formed(&v);
-    assert_eq!(v.verdict, VerdictKind::Shovel);
-    assert!(v.hourly_projection.is_empty());
-    assert!(v.confidence <= 0.5, "confidence {}", v.confidence);
+    assert!(!v.plan.is_empty(), "{:?}: {}", v.verdict, v.reason);
+    assert_eq!(v.plan[0].condition, Condition::Ice);
+    assert!(v.plan[0].depth_cm < 1.0);
 }
 
 #[test]
-fn a_full_forecast_is_usable() {
-    let f = fixture(|_| Some(5.0), |_, _| dry(-3.0));
-    assert_eq!(check_usable(&f, now()), Ok(()));
+fn settling_is_never_melting() {
+    // Light snow at -10 °C settles for two days and loses no weight.
+    let light = |cm: f64| {
+        fixture(
+            |_| Some(0.0),
+            move |rel, _| match rel {
+                1 => snow(-10.0, cm),
+                _ => dry(-10.0),
+            },
+        )
+    };
+    // 1.5 kg/m², 2 cm of fluff that settles to about 1 cm: it stays, so it is shovelled.
+    let v = assess(&light(1.0), now());
+    assert_well_formed(&v);
+    assert_ne!(v.verdict, VerdictKind::SkipItMelts, "{}", v.reason);
+    assert!(!v.plan.is_empty());
+    // 0.7 kg/m²: too little to shovel from the start, even when it is 1 cm deep.
+    let v = assess(&light(0.5), now());
+    assert_eq!(v.verdict, VerdictKind::NoSnow, "{}", v.reason);
+    assert!(v.hourly_projection[0].snow_depth_cm >= 0.9);
 }
 
-#[test]
-fn non_finite_values_are_unusable() {
-    let mut f = fixture(|_| Some(5.0), |_, _| dry(-3.0));
-    f.hours[60].temperature_c = f64::NAN;
-    assert_eq!(check_usable(&f, now()), Err(Unusable::NonFinite));
-
-    let mut f = fixture(|_| Some(5.0), |_, _| dry(-3.0));
-    f.hours[10].snow_depth_cm = Some(f64::INFINITY);
-    assert_eq!(check_usable(&f, now()), Err(Unusable::NonFinite));
-}
-
-#[test]
-fn a_forecast_that_ends_by_now_is_unusable() {
-    let mut f = fixture(|_| Some(5.0), |_, _| dry(3.0));
-    f.hours.retain(|h| h.time <= local(10, 18));
-    assert_eq!(check_usable(&f, now()), Err(Unusable::NoFutureHours));
-    // A day later, the whole fixture lies in the past.
-    let f = fixture(|_| Some(5.0), |_, _| dry(3.0));
-    assert_eq!(
-        check_usable(&f, now() + Duration::days(3)),
-        Err(Unusable::NoFutureHours)
-    );
-}
+// --- Serialization ---
 
 #[test]
 fn verdict_serializes_for_the_api() {
-    let f = fixture(
-        |_| Some(5.0),
-        |_, _| W {
-            rain: 1.5,
-            ..dry(5.0)
-        },
+    let v = assess(&wet_then_freeze(), now());
+    let json = serde_json::to_value(&v).unwrap();
+    assert_eq!(json["verdict"], "shovel_later");
+    // RFC 3339, with the location's offset.
+    let at = json["plan"][0]["at"].as_str().unwrap();
+    assert_eq!(at, v.plan[0].at.to_rfc3339());
+    assert!(
+        at.starts_with("2026-12-10T2") && at.ends_with(":00:00+01:00"),
+        "{at}"
     );
-    let json = serde_json::to_value(assess(&f, now())).unwrap();
-    assert_eq!(json["verdict"], "melt_tonight");
-    assert_eq!(json["melt_by"], "2026-12-10T23:00:00+01:00");
-    assert!(json["hourly_projection"][0]["snow_depth_cm"].is_number());
+    assert_eq!(json["plan"][0]["condition"], "wet");
+    assert!(json["plan"][0]["expected_effort"].is_number());
+    assert_eq!(json["snow_condition_now"], serde_json::Value::Null);
+    assert!(json["alternatives"][0]["expected_effort"].is_number());
+    assert_eq!(json["melt_by"], serde_json::Value::Null);
+    let hour = &json["hourly_projection"][6];
+    assert_eq!(hour["condition"], "crust");
+    assert!(hour["swe_kg_m2"].is_number() && hour["shovel_effort"].is_number());
 }

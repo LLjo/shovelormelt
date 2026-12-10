@@ -11,7 +11,8 @@ use serde::Serialize;
 use serde_json::json;
 use worker::Url;
 
-use crate::engine::{self, ProjectedHour, Unusable, VerdictKind};
+use crate::engine::{self, Alternative, PlannedPass, ProjectedHour, Unusable, VerdictKind};
+use crate::snowpack::Condition;
 use crate::weather::{self, Forecast};
 
 pub const OPENAPI_JSON: &str = include_str!("../openapi.json");
@@ -287,6 +288,9 @@ struct VerdictBody {
     longitude: f64,
     generated_at: DateTime<Utc>,
     verdict: VerdictKind,
+    plan: Vec<PlannedPass>,
+    snow_condition_now: Option<Condition>,
+    alternatives: Vec<Alternative>,
     melt_by: Option<DateTime<FixedOffset>>,
     confidence: f64,
     current_snow_cm: f64,
@@ -311,6 +315,16 @@ async fn verdict(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> Api
                 longitude: coords.lon,
                 generated_at: now.trunc_subsecs(0),
                 verdict: v.verdict,
+                plan: v.plan.into_iter().map(round_pass).collect(),
+                snow_condition_now: v.snow_condition_now,
+                alternatives: v
+                    .alternatives
+                    .into_iter()
+                    .map(|a| Alternative {
+                        plan: a.plan.into_iter().map(round_pass).collect(),
+                        expected_effort: round2(a.expected_effort),
+                    })
+                    .collect(),
                 melt_by: v.melt_by,
                 confidence: round2(v.confidence),
                 current_snow_cm: round2(v.current_snow_cm),
@@ -332,6 +346,8 @@ async fn forecast(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> Ap
                 .map(|p| ProjectedHour {
                     melt_cm: round2(p.melt_cm),
                     snow_depth_cm: round2(p.snow_depth_cm),
+                    swe_kg_m2: round2(p.swe_kg_m2),
+                    shovel_effort: round2(p.shovel_effort),
                     ..p
                 })
                 .collect();
@@ -360,4 +376,12 @@ async fn assess(
 
 fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
+}
+
+fn round_pass(p: PlannedPass) -> PlannedPass {
+    PlannedPass {
+        expected_effort: round2(p.expected_effort),
+        depth_cm: round2(p.depth_cm),
+        ..p
+    }
 }

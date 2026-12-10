@@ -1,54 +1,104 @@
-//! Melt engine: turns an hourly forecast into a "shovel or let it melt" verdict.
+//! Shovel planner: turns an hourly forecast into the shovelling plan that costs the least
+//! effort, which may be no shovelling at all.
 //!
-//! Pure: no network, no clock. The caller injects `now`. The model and its constants
-//! are explained in `docs/engine.md`.
+//! Pure: no network, no clock. The caller injects `now`. The snow on the ground is simulated
+//! hour by hour (`crate::snowpack`), priced by the effort model (`effort`), and the cheapest
+//! plan is searched over an ensemble of perturbed forecasts (`plan`). Every verdict, time and
+//! sentence follows from that plan. The model and its constants: `docs/engine.md`.
 
-pub mod melt;
+pub mod effort;
+pub mod ensemble;
+mod inputs;
+mod left_alone;
+pub mod plan;
 mod reason;
+#[cfg(test)]
+pub mod scenarios;
 #[cfg(test)]
 mod tests;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, NaiveTime, Timelike, Utc};
+use std::iter;
+
+use chrono::{DateTime, FixedOffset, NaiveDateTime, NaiveTime, Utc};
 use serde::Serialize;
 
+use crate::snowpack::{Condition, MeltDrivers, Pack};
 use crate::weather::{Forecast, Hour};
-use melt::{melt_potential, MeltPotential};
+use effort::{clear_effort, something_to_clear, worth_clearing};
+use inputs::{deadlines, local_start, Inputs};
+use left_alone::LeftAlone;
+use plan::{Outcome, Scored};
 
-/// Snow shallower than this needs no shovelling.
-pub const CLEAR_DEPTH_CM: f64 = 1.0;
-/// How far ahead a melt still counts as "soon".
+/// Less snow and ice than this, by weight (kg/m² of frozen water), needs no shovelling: about
+/// 1 cm of fresh snow, 0.7 cm of Open-Meteo snowfall or 1 mm of ice.
+pub const CLEAR_FROZEN_KG_M2: f64 = 1.0;
+/// Shovel times are planned this far ahead.
 pub const HORIZON_HOURS: i64 = 48;
-/// "Tonight" ends at this local hour the next morning...
-pub const MORNING_HOUR: u32 = 9;
-/// ...but never sooner than this many hours from now.
-pub const TONIGHT_MIN_HOURS: i64 = 12;
+/// A first pass this many hours ahead or sooner is "shovel now".
+pub const SHOVEL_NOW_HOURS: usize = 2;
+/// A pass is never shown on less snow than this: a glaze of ice thinner than that shows it.
+pub const MIN_PASS_DEPTH_CM: f64 = 0.1;
+/// Confidence is scaled by this when the forecast reports no snow depth.
+pub const NO_DEPTH_CONFIDENCE: f64 = 0.7;
 
+/// The plan in one word, for clients that only need a label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VerdictKind {
-    /// Snow stays at or above the threshold somewhere at the end of the horizon.
-    Shovel,
-    /// Snow drops below the threshold for good by tomorrow morning.
-    MeltTonight,
-    /// Snow drops below the threshold for good within the horizon.
-    MeltSoon,
-    /// Snow stays below the threshold for the whole horizon.
+    /// Under [`CLEAR_FROZEN_KG_M2`] for the whole horizon.
     NoSnow,
+    /// There is snow, and the best plan is to leave it: it melts.
+    SkipItMelts,
+    /// The first pass is within [`SHOVEL_NOW_HOURS`].
+    ShovelNow,
+    /// One pass, later.
+    ShovelLater,
+    /// Two or more passes, the first one later.
+    ShovelTwice,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Verdict {
     pub verdict: VerdictKind,
-    /// First hour from which the projected depth stays below [`CLEAR_DEPTH_CM`]
-    /// for the rest of the horizon.
+    /// When to shovel. Empty: no need.
+    pub plan: Vec<PlannedPass>,
+    /// What the snow on the ground is like now; `None` when there is none.
+    pub snow_condition_now: Option<Condition>,
+    /// The next best plans that differ from `plan`, cheapest first.
+    pub alternatives: Vec<Alternative>,
+    /// For [`VerdictKind::SkipItMelts`]: from this hour on, too little is left to shovel. It can
+    /// be after the horizon, while the forecast lasts.
     pub melt_by: Option<DateTime<FixedOffset>>,
-    /// 0..=1.
+    /// 0..=1: how often the ensemble agrees with `plan`.
     pub confidence: f64,
     pub current_snow_cm: f64,
     pub new_snow_next_24h_cm: f64,
     pub reason: String,
-    /// Every forecast hour after `now`, through the end of the forecast.
+    /// Every forecast hour after `now`, through the end of the forecast, if nobody shovels.
     pub hourly_projection: Vec<ProjectedHour>,
+}
+
+/// One shovel pass, described over the ensemble, as it was priced.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlannedPass {
+    pub at: DateTime<FixedOffset>,
+    /// Roughly minutes of work for a 50 m² driveway.
+    pub expected_effort: f64,
+    /// The mean over the ensemble, at least [`MIN_PASS_DEPTH_CM`]. It can be more than the
+    /// projection shows: that is the forecast as is.
+    pub depth_cm: f64,
+    /// See [`pass_condition`].
+    pub condition: Condition,
+    /// It snows until this pass and stays dry for a while after: "after 15:00".
+    pub snow_stops: bool,
+}
+
+/// A plan the planner did not pick.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Alternative {
+    pub plan: Vec<PlannedPass>,
+    /// All its shovelling, including clearing what is still there when the horizon ends.
+    pub expected_effort: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -57,10 +107,22 @@ pub struct ProjectedHour {
     pub temperature_c: f64,
     pub snowfall_cm: f64,
     pub rain_mm: f64,
-    /// Snow actually melted during the hour (never more than there was).
+    /// Snow depth lost to melting during the hour.
     pub melt_cm: f64,
     /// Projected depth at the end of the hour.
     pub snow_depth_cm: f64,
+    /// Snow water equivalent: the weight on the ground.
+    pub swe_kg_m2: f64,
+    pub condition: Option<Condition>,
+    /// The effort to clear it at this hour; 0 under [`CLEAR_FROZEN_KG_M2`].
+    pub shovel_effort: f64,
+}
+
+/// What the person shovelling needs. A hook for later; the API uses the defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Preferences {
+    /// Every day, the snow should be cleared by this local time (say, 07:30 to drive off).
+    pub clear_by: Option<NaiveTime>,
 }
 
 /// Why a forecast cannot back a verdict.
@@ -100,152 +162,184 @@ pub fn check_usable(forecast: &Forecast, now: DateTime<Utc>) -> Result<(), Unusa
     Ok(())
 }
 
-/// The forecast's offset, `now` in local time, and the start of the current local hour.
-fn local_start(
-    forecast: &Forecast,
-    now: DateTime<Utc>,
-) -> (FixedOffset, NaiveDateTime, NaiveDateTime) {
-    let offset = FixedOffset::east_opt(forecast.utc_offset_seconds)
-        .unwrap_or_else(|| FixedOffset::east_opt(0).expect("zero offset is valid"));
-    let now_local = now.with_timezone(&offset).naive_local();
-    let start = now_local
-        .date()
-        .and_time(NaiveTime::from_hms_opt(now_local.hour(), 0, 0).expect("valid hour"));
-    (offset, now_local, start)
+/// Assesses the snow at the forecast's location as of `now`, with default preferences.
+pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict {
+    assess_with(forecast, now, &Preferences::default())
 }
 
-/// Assesses whether the snow at the forecast's location needs shovelling, as of `now`.
-pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict {
-    let (offset, now_local, start) = local_start(forecast, now);
+/// Assesses the snow at the forecast's location as of `now`, for `prefs`.
+pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences) -> Verdict {
+    let Inputs {
+        offset,
+        now_local,
+        observed_depth,
+        current_snow_cm,
+        new_snow_next_24h_cm,
+        future,
+        init,
+        weather,
+        times,
+        window,
+    } = Inputs::new(forecast, now);
     let local = |t: NaiveDateTime| {
         t.and_local_timezone(offset)
             .single()
             .expect("fixed offsets are unambiguous")
     };
-    let horizon_end = start + Duration::hours(HORIZON_HOURS);
+    let alone = LeftAlone::new(&init, &weather, window);
+    let outcome = plan::search(
+        &init,
+        &weather[..window],
+        &weather[window..],
+        &deadlines(&times[..=window], prefs.clear_by),
+        alone.may_leave(),
+    );
 
-    let observed_depth = forecast
-        .hours
+    // What the snow does if nobody shovels.
+    let mut pack = init;
+    let mut melted = Vec::with_capacity(future.len());
+    let hourly_projection: Vec<ProjectedHour> = future
         .iter()
-        .rev()
-        .filter(|h| h.time <= start)
-        .find_map(|h| h.snow_depth_cm);
-    let current_snow_cm = observed_depth.unwrap_or(0.0).max(0.0);
-
-    let future: Vec<&Hour> = forecast.hours.iter().filter(|h| h.time > start).collect();
-    let new_snow_next_24h_cm = future
-        .iter()
-        .filter(|h| h.time <= start + Duration::hours(24))
-        .map(|h| h.snowfall_cm.max(0.0))
-        .sum();
-
-    let mut depth = current_snow_cm;
-    let mut hourly_projection = Vec::with_capacity(future.len());
-    let mut potentials = Vec::with_capacity(future.len());
-    for hour in &future {
-        let potential = melt_potential(hour);
-        let with_new_snow = depth + hour.snowfall_cm.max(0.0);
-        let melt_cm = potential.total().min(with_new_snow);
-        depth = with_new_snow - melt_cm;
-        potentials.push(potential);
-        hourly_projection.push(ProjectedHour {
-            time: local(hour.time),
-            temperature_c: hour.temperature_c,
-            snowfall_cm: hour.snowfall_cm,
-            rain_mm: hour.rain_mm,
-            melt_cm,
-            snow_depth_cm: depth,
-        });
-    }
-
-    // Decide over the horizon only; the projection beyond it is informational.
-    let in_horizon = future.iter().take_while(|h| h.time <= horizon_end).count();
-    let horizon = &hourly_projection[..in_horizon];
-    let horizon_potential = &potentials[..in_horizon];
-    let peak_cm = horizon
-        .iter()
-        .map(|p| p.snow_depth_cm)
-        .fold(current_snow_cm, f64::max);
-
-    let (kind, melt_by, confidence, reason) = 'decide: {
-        // Index of the first hour after the last one at or above the threshold.
-        let clear_from = match horizon
-            .iter()
-            .rposition(|p| p.snow_depth_cm >= CLEAR_DEPTH_CM)
-        {
-            Some(last_deep) => last_deep + 1,
-            None if current_snow_cm >= CLEAR_DEPTH_CM => 0,
-            None => {
-                let kind = VerdictKind::NoSnow;
-                break 'decide (
-                    kind,
-                    None,
-                    confidence(kind, peak_cm, 0.0, in_horizon, observed_depth),
-                    reason::no_snow(current_snow_cm, peak_cm),
-                );
+        .zip(&weather)
+        .map(|(h, w)| {
+            let step = pack.step(w);
+            melted.push(step.melted);
+            ProjectedHour {
+                time: local(h.time),
+                temperature_c: h.temperature_c,
+                snowfall_cm: h.snowfall_cm,
+                rain_mm: h.rain_mm,
+                melt_cm: step.melt_cm,
+                snow_depth_cm: pack.depth_cm(),
+                swe_kg_m2: pack.swe_kg_m2(),
+                condition: pack.condition(),
+                shovel_effort: clear_effort(&pack),
             }
-        };
+        })
+        .collect();
+    let depths: Vec<f64> = iter::once(current_snow_cm)
+        .chain(hourly_projection[..window].iter().map(|p| p.snow_depth_cm))
+        .collect();
 
-        let snowfall_cm: f64 = horizon.iter().map(|p| p.snowfall_cm.max(0.0)).sum();
-        let supply = MeltPotential::sum(horizon_potential);
-        // Above 1, the weather could melt everything on the ground plus everything that falls.
-        let melt_ratio = supply.total() / (current_snow_cm + snowfall_cm).max(CLEAR_DEPTH_CM);
-
-        let Some(clear) = horizon.get(clear_from) else {
-            let kind = VerdictKind::Shovel;
-            let facts = reason::ShovelFacts {
-                current_cm: current_snow_cm,
-                new_snow_cm: new_snow_next_24h_cm,
-                peak_cm,
-                max_temp_c: max_temperature(horizon),
-                left_cm: horizon.last().map_or(current_snow_cm, |p| p.snow_depth_cm),
-                hours_seen: in_horizon,
-            };
-            break 'decide (
-                kind,
-                None,
-                confidence(kind, peak_cm, melt_ratio, in_horizon, observed_depth),
-                reason::shovel(&facts),
-            );
-        };
-
-        let melt_by = clear.time;
-        let next_morning = {
-            let today = start.date().and_time(
-                NaiveTime::from_hms_opt(MORNING_HOUR, 0, 0).expect("MORNING_HOUR is an hour"),
-            );
-            if today > now_local {
-                today
-            } else {
-                today + Duration::days(1)
-            }
-        };
-        let tonight_ends = next_morning.max(now_local + Duration::hours(TONIGHT_MIN_HOURS));
-        let kind = if melt_by.naive_local() <= tonight_ends {
-            VerdictKind::MeltTonight
-        } else {
-            VerdictKind::MeltSoon
-        };
-        let until_clear = &horizon[..=clear_from];
-        let facts = reason::MeltFacts {
-            current_cm: current_snow_cm,
-            new_snow_cm: new_snow_next_24h_cm,
-            melt_by,
-            drivers: MeltPotential::sum(&horizon_potential[..=clear_from]),
-            max_temp_c: max_temperature(until_clear),
-            rain_mm: until_clear.iter().map(|p| p.rain_mm).sum(),
-        };
-        (
-            kind,
-            Some(melt_by),
-            confidence(kind, peak_cm, melt_ratio, clear_from + 1, observed_depth)
-                * lead_time_factor(clear_from + 1),
-            reason::melt(&facts),
-        )
+    let snowing = |k: usize| k >= 1 && weather[k - 1].snowfall_kg_m2 > 0.0;
+    // It snowed in the hour before, and stays dry for a while after (past the window too).
+    let snow_stops = |k: usize| {
+        snowing(k) && !(k + 1..=weather.len().min(k + reason::SNOW_STOP_HOURS)).any(snowing)
     };
+    let detail = |scored: &Scored| {
+        let (before, left) = plan::replay(&init, &weather[..window], &scored.plan);
+        let members = plan::replay_ensemble(&init, &weather[..window], &scored.plan);
+        let passes: Vec<PlannedPass> = scored
+            .plan
+            .hours()
+            .iter()
+            .zip(before.iter().zip(&members))
+            .zip(&scored.pass_effort)
+            .map(|((&k, (pack, packs)), &effort)| PlannedPass {
+                at: local(times[k]),
+                expected_effort: effort,
+                depth_cm: (packs.iter().map(Pack::depth_cm).sum::<f64>() / packs.len() as f64)
+                    .max(MIN_PASS_DEPTH_CM),
+                condition: pass_condition(pack, packs),
+                snow_stops: snow_stops(k),
+            })
+            .collect();
+        (passes, left)
+    };
+    let Outcome {
+        best,
+        alternatives,
+        agreement,
+    } = outcome;
+    let (plan, best_left) = detail(&best);
+    let others: Vec<(Vec<PlannedPass>, Pack)> =
+        alternatives.iter().map(|(_, a)| detail(a)).collect();
+
+    let LeftAlone { seen, clear_from } = alone;
+    let kind = match best.plan.hours() {
+        [] if seen => VerdictKind::SkipItMelts,
+        [] => VerdictKind::NoSnow,
+        [first, ..] if *first <= SHOVEL_NOW_HOURS => VerdictKind::ShovelNow,
+        [_] => VerdictKind::ShovelLater,
+        _ => VerdictKind::ShovelTwice,
+    };
+    let melt_by = match kind {
+        VerdictKind::SkipItMelts => clear_from.map(|k| local(times[k])),
+        _ => None,
+    };
+
+    let coverage = 0.5 + 0.5 * (window as f64 / HORIZON_HOURS as f64).min(1.0);
+    let observed = if observed_depth.is_some() {
+        1.0
+    } else {
+        NO_DEPTH_CONFIDENCE
+    };
+    let confidence = (agreement * coverage * observed).clamp(0.0, 1.0);
+
+    // Hours until the snow is gone (or the window ends), for what melts it.
+    let thaw = clear_from.unwrap_or(window);
+    let facts = reason::Facts {
+        now: now_local,
+        current_cm: current_snow_cm,
+        new_snow_cm: new_snow_next_24h_cm,
+        peak_cm: depths.iter().copied().fold(0.0, f64::max),
+        hours: (times[window] - times[0]).num_hours(),
+        max_temp_c: max_temperature(&future[..window]),
+        clear_from: clear_from.map(|k| times[k]),
+        melted: melted[..thaw]
+            .iter()
+            .fold(MeltDrivers::default(), |mut acc, m| {
+                acc.add(m);
+                acc
+            }),
+        thaw_max_temp_c: max_temperature(&future[..thaw]),
+        thaw_rain_mm: future[..thaw].iter().map(|h| h.rain_mm.max(0.0)).sum(),
+        peak_effort: hourly_projection[..window]
+            .iter()
+            .map(|p| p.shovel_effort)
+            .fold(0.0, f64::max),
+    };
+    let plan_facts = |scored: &Scored, passes: &[PlannedPass], left: &Pack| reason::PlanFacts {
+        passes: passes
+            .iter()
+            .zip(scored.plan.hours())
+            .map(|(p, &k)| reason::PassFacts {
+                at: times[k],
+                now: k == 0,
+                condition: p.condition,
+                depth_cm: p.depth_cm,
+                snow_stops: p.snow_stops,
+            })
+            .collect(),
+        effort: scored.effort(),
+        left_cm: left.depth_cm(),
+        left: worth_clearing(left),
+        left_condition: left.condition(),
+    };
+    let winner = plan_facts(&best, &plan, &best_left);
+    let contrast = alternatives
+        .first()
+        .zip(others.first())
+        .map(|((c, a), (passes, left))| (*c, plan_facts(a, passes, left)));
+    let reason = match kind {
+        VerdictKind::NoSnow => reason::no_snow(&facts),
+        VerdictKind::SkipItMelts => reason::skip(&facts),
+        _ => reason::shovel(&facts, &winner, contrast.as_ref()),
+    };
+    let alternatives = alternatives
+        .iter()
+        .zip(others)
+        .map(|((_, a), (plan, _))| Alternative {
+            plan,
+            expected_effort: a.effort(),
+        })
+        .collect();
 
     Verdict {
         verdict: kind,
+        plan,
+        snow_condition_now: init.condition(),
+        alternatives,
         melt_by,
         confidence,
         current_snow_cm,
@@ -255,44 +349,34 @@ pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict {
     }
 }
 
-fn max_temperature(hours: &[ProjectedHour]) -> f64 {
+/// What the snow is like at a pass: as the forecast as is has it, or, where that has almost
+/// nothing to clear, as most versions of the forecast that do have it (the harder on a tie).
+/// The plan follows the ensemble, so a pass can go where only the colder versions have snow.
+fn pass_condition(as_is: &Pack, members: &[Pack]) -> Condition {
+    if something_to_clear(as_is) {
+        if let Some(c) = as_is.condition() {
+            return c;
+        }
+    }
+    let mut votes = [0; Condition::ALL.len()];
+    for c in members
+        .iter()
+        .filter(|p| something_to_clear(p))
+        .filter_map(Pack::condition)
+    {
+        votes[c as usize] += 1;
+    }
+    Condition::ALL
+        .into_iter()
+        .filter(|&c| votes[c as usize] > 0)
+        .max_by_key(|&c| votes[c as usize])
+        .or(as_is.condition())
+        .unwrap_or(Condition::Powder)
+}
+
+fn max_temperature(hours: &[&Hour]) -> f64 {
     hours
         .iter()
-        .map(|p| p.temperature_c)
+        .map(|h| h.temperature_c)
         .fold(f64::NEG_INFINITY, f64::max)
-}
-
-/// Confidence before lead time: how decisive the projection is, and how much data backs it.
-fn confidence(
-    kind: VerdictKind,
-    peak_cm: f64,
-    melt_ratio: f64,
-    hours_used: usize,
-    observed_depth: Option<f64>,
-) -> f64 {
-    let decisiveness = match kind {
-        // Even a trace close to the threshold makes "no snow" less certain.
-        VerdictKind::NoSnow => 0.95 - 0.35 * (peak_cm / CLEAR_DEPTH_CM).clamp(0.0, 1.0),
-        // Twice the melt needed is a comfortable margin.
-        VerdictKind::MeltTonight | VerdictKind::MeltSoon => {
-            0.55 + 0.4 * (melt_ratio - 1.0).clamp(0.0, 1.0)
-        }
-        // No melt at all is a sure shovel; nearly enough melt is a coin flip.
-        VerdictKind::Shovel => 0.55 + 0.4 * (1.0 - melt_ratio).clamp(0.0, 1.0),
-    };
-    // A shovel or no-snow verdict rests on the whole horizon; a short forecast weakens it.
-    let coverage = match kind {
-        VerdictKind::Shovel | VerdictKind::NoSnow => {
-            0.5 + 0.5 * (hours_used as f64 / HORIZON_HOURS as f64).min(1.0)
-        }
-        VerdictKind::MeltTonight | VerdictKind::MeltSoon => 1.0,
-    };
-    // Without a reported depth the starting point is a guess.
-    let observed = if observed_depth.is_some() { 1.0 } else { 0.7 };
-    (decisiveness * coverage * observed).clamp(0.0, 1.0)
-}
-
-/// Forecasts further out are less reliable: a melt at the horizon loses a quarter.
-fn lead_time_factor(hours_ahead: usize) -> f64 {
-    1.0 - 0.25 * (hours_ahead as f64 / HORIZON_HOURS as f64).min(1.0)
 }

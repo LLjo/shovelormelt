@@ -117,7 +117,12 @@ test('a verdict, then the same verdict from the cache', async () => {
 	const verdict = await first.json();
 	assert.equal(verdict.latitude, 59.33);
 	assert.equal(verdict.longitude, 18.07);
-	assert.ok(['shovel', 'melt_tonight', 'melt_soon', 'no_snow'].includes(verdict.verdict));
+	assert.ok(
+		['no_snow', 'skip_it_melts', 'shovel_now', 'shovel_later', 'shovel_twice'].includes(
+			verdict.verdict
+		)
+	);
+	assert.ok(Array.isArray(verdict.plan) && Array.isArray(verdict.alternatives));
 	assert.ok(verdict.confidence >= 0 && verdict.confidence <= 1);
 
 	// Different raw coordinates that round to the same location share the cache entry.
@@ -130,7 +135,9 @@ test('a verdict, then the same verdict from the cache', async () => {
 	const forecast = await fetch(`${base}/v1/forecast?lat=59.33&lon=18.07`);
 	assert.equal(forecast.status, 200);
 	assert.equal(forecast.headers.get('x-cache'), 'HIT');
-	assert.ok((await forecast.json()).hourly_projection.length > 0);
+	const hours = (await forecast.json()).hourly_projection;
+	assert.ok(hours.length > 0);
+	assert.equal(typeof hours[0].shovel_effort, 'number');
 	assert.equal(upstreamCalls.length, 1);
 });
 

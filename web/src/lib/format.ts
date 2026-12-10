@@ -1,4 +1,4 @@
-import type { Verdict } from './api.ts';
+import type { PlannedPass, SnowCondition, Verdict } from './api.ts';
 
 // Times are shown in the location's own time, taken from the offset in the API's strings.
 // The browser's time zone is never used.
@@ -91,43 +91,129 @@ function localDay(utcMs: number, offsetMinutes: number): number {
 
 export interface Headline {
 	title: string;
-	when: string | null;
+	/** A second line: when the snow is gone, or the other passes. */
+	detail: string | null;
 }
 
+/** Whole local days from `fromIso` to `t`, both seen at `t`'s offset; null if unparseable. */
+function daysFrom(t: ParsedTime, fromIso: string): number | null {
+	const from = parseTime(fromIso);
+	return from ? localDay(t.utcMs, t.offsetMinutes) - localDay(from.utcMs, t.offsetMinutes) : null;
+}
+
+/** `"15:00"`, `"tomorrow 07:00"` or `"Sat 09:00"`, relative to `generatedAt`. */
+export function relativeClock(iso: string, generatedAt: string): string {
+	const t = parseTime(iso);
+	if (!t) return '';
+	const p = localParts(t.utcMs, t.offsetMinutes);
+	const hhmm = `${pad(p.hh)}:${pad(p.mm)}`;
+	const days = daysFrom(t, generatedAt);
+	if (days === 0) return hhmm;
+	if (days === 1) return `tomorrow ${hhmm}`;
+	return `${weekday(p.weekday).slice(0, 3)} ${hhmm}`;
+}
+
+/** `"now"` for a pass in the current hour, else as [`relativeClock`]. */
+export function passClock(pass: PlannedPass, generatedAt: string): string {
+	const t = parseTime(pass.at);
+	const now = parseTime(generatedAt);
+	return t && now && t.utcMs <= now.utcMs ? 'now' : relativeClock(pass.at, generatedAt);
+}
+
+/**
+ * `"now"` for the current hour, else `"at 22:00"` or `"tomorrow at 07:00"`; `"after 15:00"`
+ * when the snow stops then.
+ */
+function shovelWhen(pass: PlannedPass, generatedAt: string): string {
+	const clock = passClock(pass, generatedAt);
+	if (clock === 'now') return clock;
+	const word = pass.snow_stops ? 'after' : 'at';
+	const space = clock.lastIndexOf(' ');
+	return space < 0
+		? `${word} ${clock}`
+		: `${clock.slice(0, space)} ${word} ${clock.slice(space + 1)}`;
+}
+
+/** Pass times for a sentence: `"now, 15:00 and tomorrow 03:00"`; a day is named once. */
+export function passTimes(passes: PlannedPass[], generatedAt: string): string {
+	let day = '';
+	const times = passes.map((p) => {
+		const clock = passClock(p, generatedAt);
+		const space = clock.lastIndexOf(' ');
+		const thisDay = space < 0 ? '' : clock.slice(0, space);
+		const same = thisDay === day;
+		day = thisDay;
+		return same && space >= 0 ? clock.slice(space + 1) : clock;
+	});
+	return list(times);
+}
+
+/** `"a, b and c"`. */
+function list(items: string[]): string {
+	return items.length <= 1
+		? (items[0] ?? '')
+		: `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function meltHeadline(v: Verdict): Headline {
+	const melt = v.melt_by === null ? null : parseTime(v.melt_by);
+	if (!melt) return { title: 'Skip it — it melts', detail: null };
+	const days = daysFrom(melt, v.generated_at);
+	const local = localParts(melt.utcMs, melt.offsetMinutes);
+	let day: string;
+	const night = local.hh >= 17 || local.hh < 6;
+	if (days === null || days <= 0) day = night ? 'tonight' : 'today';
+	else if (days === 1 && local.hh < 6) day = 'tonight';
+	else if (days === 1 && local.hh < 12) day = 'tomorrow morning';
+	else if (days === 1) day = 'tomorrow';
+	else day = weekday(local.weekday);
+	return {
+		title: `Skip it — melts by ${day}`,
+		detail: `Melted by ${dayClockAt(melt.utcMs, melt.offsetMinutes)}`
+	};
+}
+
+/** The plan as a headline: "Shovel after 15:00", "Skip it — melts by tonight". */
 export function headline(v: Verdict): Headline {
+	const [first, second] = v.plan;
 	switch (v.verdict) {
-		case 'shovel':
-			return { title: 'Shovel now', when: null };
 		case 'no_snow':
-			return { title: 'Nothing to shovel', when: null };
-		case 'melt_tonight':
-		case 'melt_soon': {
-			const melt = v.melt_by === null ? null : parseTime(v.melt_by);
-			if (!melt) {
-				const title = v.verdict === 'melt_tonight' ? 'melts by tonight' : 'melts soon';
-				return { title: `Skip it — ${title}`, when: null };
-			}
-			const when = dayClockAt(melt.utcMs, melt.offsetMinutes);
-			const generated = parseTime(v.generated_at);
-			// Whole local days between now and the melt, both seen at the location's offset.
-			const days = generated
-				? localDay(melt.utcMs, melt.offsetMinutes) - localDay(generated.utcMs, melt.offsetMinutes)
-				: null;
-			const local = localParts(melt.utcMs, melt.offsetMinutes);
-			if (v.verdict === 'melt_tonight') {
-				// The API's "tonight" runs to the next morning or later; word it after melt_by.
-				const day =
-					days === null || days <= 0 || (days === 1 && local.hh < 6)
-						? 'tonight'
-						: days === 1 && local.hh < 12
-							? 'morning'
-							: 'tomorrow';
-				return { title: `Skip it — melts by ${day}`, when };
-			}
-			const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : weekday(local.weekday);
-			return { title: `Skip it — melts by ${day}`, when };
-		}
+			return { title: 'Nothing to shovel', detail: null };
+		case 'skip_it_melts':
+			return meltHeadline(v);
+		case 'shovel_now':
+			return {
+				title: 'Shovel now',
+				detail: second ? `Then again ${passTimes(v.plan.slice(1), v.generated_at)}` : null
+			};
+		case 'shovel_later':
+			return {
+				title: first ? `Shovel ${shovelWhen(first, v.generated_at)}` : 'Shovel later',
+				detail: null
+			};
+		case 'shovel_twice':
+			return {
+				title: v.plan.length > 2 ? `Shovel ${v.plan.length} times` : 'Shovel twice',
+				detail: passTimes(v.plan, v.generated_at)
+			};
 	}
+}
+
+export const CONDITION_LABELS: Record<SnowCondition, string> = {
+	powder: 'Powder',
+	wet: 'Wet snow',
+	slush: 'Slush',
+	crust: 'Crust',
+	ice: 'Ice'
+};
+
+/** `"about 25 min"`, `"about 2 h 45 min"`: effort is rough, so are the words. */
+export function formatEffort(minutes: number): string {
+	if (minutes < 58) return `about ${Math.max(5, Math.round(minutes / 5) * 5)} min`;
+	const quarters = Math.round(minutes / 15);
+	const h = Math.floor(quarters / 4);
+	const m = (quarters % 4) * 15;
+	return m === 0 ? `about ${h} h` : `about ${h} h ${m} min`;
 }
 
 /** Rounds to 2 decimals. */

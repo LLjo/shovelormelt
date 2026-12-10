@@ -1,18 +1,45 @@
 // A dependency-free mock of the Shovel or Melt API (`api/openapi.json`) for local work on the web app.
 //
-//   MOCK_SCENARIO=melt_soon PORT=8787 npm run mock-api
+//   MOCK_SCENARIO=wet_then_freeze PORT=8787 npm run mock-api
 //
-// Scenarios: melt_tonight (default), melt_soon, shovel, no_snow, rate_limited, upstream_invalid,
-// forecast_stale, slow (melt_tonight after 3 s), forecast_error (verdict OK, forecast 502).
+// The answers are the real engine's, for the fixture forecasts in `api/src/engine/scenarios.rs`,
+// moved to today: "now" is 18:00 local, whatever the time, so the clock times in each `reason`
+// still match. After changing the engine, regenerate them with:
+//
+//   cd api && cargo test -- --ignored write_web_mock
+//
+// Scenarios: wet_then_freeze, powder_then_mild, melts, slush_then_snow, snow_until_afternoon
+// (default), heavy_snowfall, steady_freeze, no_snow. By verdict: skip_it_melts (melts), shovel_now
+// (steady_freeze), shovel_later (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow.
+// Errors: rate_limited, upstream_invalid, forecast_stale, slow (the default after 3 s),
+// forecast_error (verdict OK, forecast 502).
 
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.PORT ?? 8787);
-const SCENARIO = process.env.MOCK_SCENARIO ?? 'melt_tonight';
-const OFFSET_MINUTES = 60; // Times carry +01:00, like Stockholm in winter.
+const SCENARIO = process.env.MOCK_SCENARIO ?? 'snow_until_afternoon';
+const OFFSET_MINUTES = 60; // The fixtures are at +01:00, like Stockholm in winter.
 
-const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 const pad = (n) => String(n).padStart(2, '0');
+
+const SNAPSHOT = JSON.parse(
+	readFileSync(new URL('./mock-scenarios.json', import.meta.url), 'utf8')
+);
+const BY_VERDICT = {
+	skip_it_melts: 'melts',
+	shovel_now: 'steady_freeze',
+	shovel_later: 'snow_until_afternoon',
+	shovel_twice: 'heavy_snowfall'
+};
+const DEFAULT = 'snow_until_afternoon';
+
+const ERRORS = {
+	rate_limited: [429, 'rate_limited', 'Too many requests. Try again in a minute.'],
+	upstream_invalid: [502, 'upstream_invalid', 'The weather service sent data we cannot use.'],
+	forecast_stale: [503, 'forecast_stale', 'The weather service has no forecast after now.']
+};
 
 /** RFC 3339 with the mock's +01:00 offset. */
 function local(ms) {
@@ -23,66 +50,28 @@ function local(ms) {
 	);
 }
 
-/** Snow depth in cm at hour `h` (1-based) for each verdict scenario. */
-const DEPTH = {
-	melt_tonight: (h) => Math.max(0, 5 - h * 0.55),
-	melt_soon: (h) => Math.max(0, 6 - h * 0.15),
-	shovel: () => 12,
-	no_snow: () => 0
-};
+const TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
-const ERRORS = {
-	rate_limited: [429, 'rate_limited', 'Too many requests. Try again in a minute.'],
-	upstream_invalid: [502, 'upstream_invalid', 'The weather service sent data we cannot use.'],
-	forecast_stale: [503, 'forecast_stale', 'The weather service has no forecast after now.']
-};
-
-function round(n) {
-	return Math.round(n * 10) / 10;
+/** `value` with every timestamp in it moved by `ms`. */
+function shift(value, ms) {
+	if (Array.isArray(value)) return value.map((v) => shift(v, ms));
+	if (value !== null && typeof value === 'object') {
+		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shift(v, ms)]));
+	}
+	if (typeof value === 'string' && TIME_RE.test(value)) {
+		const t = Date.parse(value) + ms;
+		return value.endsWith('Z') ? new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z') : local(t);
+	}
+	return value;
 }
 
-function build(kind, lat, lon) {
-	const nowMs = Date.now();
-	const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
-	const depth = DEPTH[kind];
-	const hourly_projection = [];
-	for (let h = 1; h <= 72; h++) {
-		const d = round(depth(h));
-		const prev = round(depth(h - 1));
-		hourly_projection.push({
-			time: local(hourStart + h * HOUR_MS),
-			temperature_c: kind === 'shovel' ? -6 : kind === 'no_snow' ? 2 : 4,
-			snowfall_cm: kind === 'shovel' && h < 12 ? 0.5 : 0,
-			rain_mm: kind.startsWith('melt') ? 0.4 : 0,
-			melt_cm: round(Math.max(0, prev - d)),
-			snow_depth_cm: d
-		});
-	}
-	let melt_by = null;
-	if (kind.startsWith('melt')) {
-		const i = hourly_projection.findIndex((p) => p.snow_depth_cm < 1);
-		melt_by = i >= 0 ? hourly_projection[i].time : null;
-	}
-	const current = round(depth(0));
-	const reasons = {
-		melt_tonight: `${current} cm on the ground. Temperatures up to +4 °C and steady rain should melt it below 1 cm by tonight.`,
-		melt_soon: `${current} cm on the ground. Mild days should melt it below 1 cm within two days.`,
-		shovel: `${current} cm on the ground and more on the way. Temperatures stay below freezing for the next 48 hours.`,
-		no_snow: 'Less than 1 cm on the ground, and none is forecast for the next 48 hours.'
-	};
-	const generated_at = new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
-	const verdict = {
-		latitude: lat,
-		longitude: lon,
-		generated_at,
-		verdict: kind,
-		melt_by,
-		confidence: { melt_tonight: 0.93, melt_soon: 0.7, shovel: 0.88, no_snow: 0.55 }[kind],
-		current_snow_cm: current,
-		new_snow_next_24h_cm: kind === 'shovel' ? 5.5 : 0,
-		reason: reasons[kind]
-	};
-	return { verdict, forecast: { latitude: lat, longitude: lon, generated_at, hourly_projection } };
+/** The snapshot for `name`, moved by whole days to today, at `lat`/`lon`. */
+function build(name, lat, lon) {
+	const { verdict, forecast } = SNAPSHOT.scenarios[name];
+	const day = (ms) => Math.floor((ms + OFFSET_MINUTES * 60_000) / DAY_MS);
+	const ms = (day(Date.now()) - day(Date.parse(SNAPSHOT.generated_at))) * DAY_MS;
+	const at = { latitude: lat, longitude: lon };
+	return { verdict: { ...shift(verdict, ms), ...at }, forecast: { ...shift(forecast, ms), ...at } };
 }
 
 const CORS = {
@@ -143,8 +132,8 @@ const server = createServer(async (req, res) => {
 	}
 	if (SCENARIO === 'slow') await new Promise((r) => setTimeout(r, 3000));
 
-	const kind = DEPTH[SCENARIO] ? SCENARIO : 'melt_tonight';
-	const data = build(kind, lat, lon);
+	const name = BY_VERDICT[SCENARIO] ?? (SNAPSHOT.scenarios[SCENARIO] ? SCENARIO : DEFAULT);
+	const data = build(name, lat, lon);
 	send(res, 200, url.pathname === '/v1/verdict' ? data.verdict : data.forecast, {
 		'X-Cache': 'MISS'
 	});

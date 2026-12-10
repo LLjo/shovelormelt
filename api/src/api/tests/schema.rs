@@ -49,6 +49,16 @@ fn check(doc: &Value, schema: &Value, value: &Value, at: &str, errors: &mut Vec<
             return;
         }
     }
+    if let Some(options) = schema.get("anyOf").and_then(Value::as_array) {
+        let matches = |option: &Value| {
+            let mut found = Vec::new();
+            check(doc, option, value, at, &mut found);
+            found.is_empty()
+        };
+        if !options.iter().any(matches) {
+            errors.push(format!("{at}: {value} matches no anyOf option"));
+        }
+    }
     if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
         if !allowed.contains(value) {
             errors.push(format!("{at}: {value} is not one of {allowed:?}"));
@@ -92,6 +102,16 @@ fn check(doc: &Value, schema: &Value, value: &Value, at: &str, errors: &mut Vec<
                 }
                 None => {}
             }
+        }
+    }
+    if let (Value::Array(items), Some(max)) =
+        (value, schema.get("maxItems").and_then(Value::as_u64))
+    {
+        if items.len() as u64 > max {
+            errors.push(format!(
+                "{at}: {} items, at most {max} allowed",
+                items.len()
+            ));
         }
     }
     if let (Value::Array(items), Some(item_schema)) = (value, schema.get("items")) {
