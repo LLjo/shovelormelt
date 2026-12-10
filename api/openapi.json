@@ -217,7 +217,6 @@
           "current_snow_cm",
           "new_snow_next_24h_cm",
           "shoveled_at",
-          "snowfall_since_shoveled_cm",
           "reason"
         ],
         "properties": {
@@ -256,17 +255,12 @@
             "maximum": 1,
             "description": "How often the same plan wins across 13 perturbed forecasts (temperature ±0.5 and ±1.5 °C, snowfall ±30 %), lowered when the forecast is short or reports no snow depth."
           },
-          "current_snow_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground now. With `shoveled_at`, the simulated depth since the snow was cleared." },
+          "current_snow_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground now. With `shoveled_at`, the simulated depth of what fell since the snow was cleared, as it lies now (fresh snow lies deeper than the forecast's snowfall, and settles and melts)." },
           "new_snow_next_24h_cm": { "type": "number", "minimum": 0, "description": "Snowfall forecast for the next 24 hours." },
           "shoveled_at": {
             "type": ["string", "null"],
             "format": "date-time",
             "description": "The `shoveled_at` the verdict assumes, with the location's UTC offset (`now` as the time of the request). Null when not given."
-          },
-          "snowfall_since_shoveled_cm": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "description": "Snowfall from the hour of `shoveled_at` to now. Null without `shoveled_at`."
           },
           "reason": { "type": "string", "description": "One to three sentences: the plan, and why it beats the main alternative." }
         },
@@ -297,7 +291,6 @@
           "current_snow_cm": 0.0,
           "new_snow_next_24h_cm": 6.0,
           "shoveled_at": null,
-          "snowfall_since_shoveled_cm": null,
           "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
         }
       },

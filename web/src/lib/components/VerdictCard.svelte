@@ -8,7 +8,8 @@
 		formatCm,
 		formatEffort,
 		headline,
-		passTimes
+		passTimes,
+		reasonBody
 	} from '#lib/format.ts';
 
 	import { fromLocalInput, isFresh, MAX_AGE_MS, toLocalInput } from '#lib/shoveled.ts';
@@ -28,6 +29,7 @@
 	} = $props();
 
 	const clearedText = $derived(cleared(verdict));
+	const reason = $derived(reasonBody(verdict));
 	let picking = $state(false);
 	let picked = $state('');
 	let pickMin = $state('');
@@ -94,7 +96,9 @@
 			{#if head.detail}
 				<p class="text-lg font-semibold">{head.detail}</p>
 			{/if}
-			<p class="text-base">{verdict.reason}</p>
+			{#if reason}
+				<p class="text-base">{reason}</p>
+			{/if}
 			<div>
 				<span class="badge badge-outline">{conf.label} · {conf.percent}%</span>
 			</div>

@@ -1273,7 +1273,6 @@
           "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "shovel_twice"
         }
       },
@@ -1365,7 +1364,6 @@
         "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
         "shoveled_at": null,
         "snow_condition_now": null,
-        "snowfall_since_shoveled_cm": null,
         "verdict": "shovel_twice"
       }
     },
@@ -2591,7 +2589,6 @@
           "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it. That saves up to about 35 min of shovelling.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "skip_it_melts"
         }
       },
@@ -2633,7 +2630,6 @@
         "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it. That saves up to about 35 min of shovelling.",
         "shoveled_at": null,
         "snow_condition_now": null,
-        "snowfall_since_shoveled_cm": null,
         "verdict": "skip_it_melts"
       }
     },
@@ -3834,7 +3830,6 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "no_snow"
         }
       },
@@ -3851,7 +3846,6 @@
         "reason": "No snow on the ground and none expected in the next 48 h.",
         "shoveled_at": null,
         "snow_condition_now": null,
-        "snowfall_since_shoveled_cm": null,
         "verdict": "no_snow"
       }
     },
@@ -5052,7 +5046,6 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "no_snow"
         }
       },
@@ -5094,7 +5087,6 @@
         "reason": "Shovel now, while it is still powder. Waiting until tomorrow 06:00 means 30% more effort, because it gets wet and heavy by then.",
         "shoveled_at": null,
         "snow_condition_now": "powder",
-        "snowfall_since_shoveled_cm": null,
         "verdict": "shovel_now"
       }
     },
@@ -6335,7 +6327,6 @@
           "reason": "Shovel tomorrow after 00:00, when the snow stops. Shovelling at 20:00 and again Fri after 00:00 means 1.5× the effort, as snow keeps falling until tomorrow 00:00.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "shovel_later"
         }
       },
@@ -6399,7 +6390,6 @@
         "reason": "Shovel now, before it freezes, and again Fri after 00:00, when the snow stops. Waiting until 22:00 means 1.6× the effort, because it freezes into a crust by then.",
         "shoveled_at": null,
         "snow_condition_now": "slush",
-        "snowfall_since_shoveled_cm": null,
         "verdict": "shovel_now"
       }
     },
@@ -7632,7 +7622,6 @@
           "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "shovel_later"
         }
       },
@@ -7681,7 +7670,6 @@
         "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00.",
         "shoveled_at": null,
         "snow_condition_now": null,
-        "snowfall_since_shoveled_cm": null,
         "verdict": "shovel_later"
       }
     },
@@ -8882,7 +8870,6 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "no_snow"
         }
       },
@@ -8912,7 +8899,6 @@
         "reason": "Shovel now. It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h.",
         "shoveled_at": null,
         "snow_condition_now": "powder",
-        "snowfall_since_shoveled_cm": null,
         "verdict": "shovel_now"
       }
     },
@@ -10153,7 +10139,6 @@
           "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
-          "snowfall_since_shoveled_cm": 0.0,
           "verdict": "shovel_later"
         }
       },
@@ -10210,7 +10195,6 @@
         "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then.",
         "shoveled_at": null,
         "snow_condition_now": null,
-        "snowfall_since_shoveled_cm": null,
         "verdict": "shovel_later"
       }
     }

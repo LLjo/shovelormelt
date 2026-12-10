@@ -31,7 +31,6 @@ fn shovelled_now_with_no_snow_ahead_is_no_snow() {
     assert_eq!(v.current_snow_cm, 0.0);
     assert!(v.hourly_projection.iter().all(|p| p.snow_depth_cm == 0.0));
     assert_eq!(v.shoveled_at, Some(at(10, 18)));
-    assert_eq!(v.snowfall_since_shoveled_cm, Some(0.0));
 }
 
 #[test]
@@ -57,7 +56,6 @@ fn shovelled_6_h_ago_plans_for_the_snow_since() {
     let left = assess(&f, now());
     let v = assess_with(&f, now(), &shoveled(6));
     assert_well_formed(&v);
-    assert_eq!(v.snowfall_since_shoveled_cm, Some(5.0));
     assert_eq!(v.shoveled_at, Some(at(10, 12)));
     assert!(
         (v.current_snow_cm - fresh.depth_cm()).abs() < 1e-9,
@@ -113,7 +111,6 @@ fn melt_and_refreeze_go_on_after_the_pass() {
         _ => dry(-6.0),
     });
     let v = assess_with(&f, now(), &shoveled(6));
-    assert_eq!(v.snowfall_since_shoveled_cm, Some(3.0));
     assert!(v.current_snow_cm > 0.0 && v.current_snow_cm < 5.0);
     assert_ne!(v.snow_condition_now, Some(Condition::Powder));
 }
@@ -148,5 +145,4 @@ fn a_pass_before_the_forecast_clears_at_its_first_hour() {
     let v = assess_with(&f, now(), &shoveled(70));
     assert_well_formed(&v);
     assert!(v.current_snow_cm > 0.0 && v.current_snow_cm < 5.0);
-    assert_eq!(v.snowfall_since_shoveled_cm, Some(3.0));
 }

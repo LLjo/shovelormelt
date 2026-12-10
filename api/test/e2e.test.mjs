@@ -61,7 +61,6 @@ test('shoveled_at shares the cached forecast, is echoed, and a bad one is a 400'
 	const verdict = await res.json();
 	assert.match(verdict.shoveled_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
 	assert.equal(verdict.current_snow_cm, 0);
-	assert.equal(verdict.snowfall_since_shoveled_cm, 0);
 	assert.equal(upstream.calls.length, calls);
 
 	const old = await fetch(`${base}/v1/verdict?lat=59.33&lon=18.07&shoveled_at=2000-01-01T00:00:00Z`);

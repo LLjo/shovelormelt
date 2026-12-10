@@ -107,7 +107,7 @@ rest:
       # ...as above
 ```
 
-The verdict echoes `shoveled_at`, and `snowfall_since_shoveled_cm` says how much snow fell since; add both to `json_attributes` to see them. Both are `null` without a time. The pass counts from the start of its hour, so snow that fell earlier in that hour counts as fallen since.
+The verdict echoes `shoveled_at` (`null` without a time); add it to `json_attributes` to see it. With a time, `current_snow_cm` is the snow that came down since, as it lies now. The pass counts from the start of its hour, so snow that fell earlier in that hour counts as fallen since.
 
 ## The next shovel time
 

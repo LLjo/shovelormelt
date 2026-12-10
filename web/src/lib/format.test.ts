@@ -13,6 +13,7 @@ import {
 	offsetOf,
 	parseTime,
 	passTimes,
+	reasonBody,
 	relativeClock
 } from './format.ts';
 
@@ -75,7 +76,6 @@ const base: Verdict = {
 	current_snow_cm: 5,
 	new_snow_next_24h_cm: 0,
 	shoveled_at: null,
-	snowfall_since_shoveled_cm: null,
 	reason: ''
 };
 
@@ -238,10 +238,10 @@ describe('confidence', () => {
 });
 
 describe('cleared', () => {
-	const at = (shoveled_at: string, since: number) => ({
+	const at = (shoveled_at: string, current_snow_cm: number) => ({
 		...base,
 		shoveled_at,
-		snowfall_since_shoveled_cm: since
+		current_snow_cm
 	});
 
 	it('is null without a pass', () => {
@@ -249,17 +249,57 @@ describe('cleared', () => {
 		expect(cleared({ ...base, shoveled_at: 'garbage' })).toBeNull();
 	});
 
-	it('says when, in the local day of the verdict, and what fell since', () => {
+	it('says when, in the local day of the verdict, and the depth on the ground since', () => {
 		// generated_at is 13:00 local on Thu the 10th.
-		expect(cleared(at('2026-12-10T08:00:00+01:00', 1))).toBe(
-			'Cleared at 08:00 · 1 cm fallen since'
+		expect(cleared(at('2026-12-10T08:00:00+01:00', 8.1))).toBe(
+			'Cleared at 08:00 · 8.1 cm of new snow since'
 		);
 		expect(cleared(at('2026-12-09T22:30:00+01:00', 0.04))).toBe(
-			'Cleared yesterday at 22:30 · no snow since'
+			'Cleared yesterday at 22:30 · no new snow since'
 		);
 		expect(cleared(at('2026-12-08T07:00:00+01:00', 12.34))).toBe(
-			'Cleared Tue at 07:00 · 12.3 cm fallen since'
+			'Cleared Tue at 07:00 · 12.3 cm of new snow since'
 		);
+	});
+});
+
+describe('reasonBody', () => {
+	const shovel = (verdict: Verdict['verdict'], reason: string) => ({ ...base, verdict, reason });
+
+	it('drops the opening sentence a shovel headline already says', () => {
+		expect(
+			reasonBody(
+				shovel(
+					'shovel_now',
+					'Shovel now. It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h.'
+				)
+			)
+		).toBe('It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h.');
+		expect(
+			reasonBody(
+				shovel(
+					'shovel_later',
+					'Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort.'
+				)
+			)
+		).toBe('Waiting until tomorrow 03:00 means 1.5× the effort.');
+		expect(
+			reasonBody(
+				shovel(
+					'shovel_twice',
+					'Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long.'
+				)
+			)
+		).toBe('Shovelling only twice takes about as long.');
+		expect(reasonBody(shovel('shovel_now', 'Shovel now.'))).toBe('');
+	});
+
+	it('keeps no_snow and skip_it_melts reasons, which do not repeat the headline', () => {
+		const none = 'No snow on the ground and none expected in the next 48 h.';
+		expect(reasonBody(shovel('no_snow', none))).toBe(none);
+		const melts =
+			'6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it.';
+		expect(reasonBody(shovel('skip_it_melts', melts))).toBe(melts);
 	});
 });
 

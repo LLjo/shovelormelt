@@ -213,7 +213,6 @@ struct VerdictBody {
     current_snow_cm: f64,
     new_snow_next_24h_cm: f64,
     shoveled_at: Option<DateTime<FixedOffset>>,
-    snowfall_since_shoveled_cm: Option<f64>,
     reason: String,
 }
 
@@ -250,7 +249,6 @@ async fn verdict(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> Api
                 current_snow_cm: round2(v.current_snow_cm),
                 new_snow_next_24h_cm: round2(v.new_snow_next_24h_cm),
                 shoveled_at: v.shoveled_at,
-                snowfall_since_shoveled_cm: v.snowfall_since_shoveled_cm.map(round2),
                 reason: v.reason,
             };
             ApiResponse::json(200, V1_CACHE_CONTROL, &body).with_header("X-Cache", cache.as_str())

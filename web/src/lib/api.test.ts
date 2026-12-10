@@ -99,8 +99,7 @@ describe('guards', () => {
 		expect(
 			isVerdict({
 				...(VERDICT_EXAMPLE as object),
-				shoveled_at: '2026-12-10T08:00:00+01:00',
-				snowfall_since_shoveled_cm: 1.2
+				shoveled_at: '2026-12-10T08:00:00+01:00'
 			})
 		).toBe(true);
 		expect(isForecast({ ...FORECAST, shoveled_at: '2026-12-10T08:00:00+01:00' })).toBe(true);
@@ -130,10 +129,6 @@ describe('guards', () => {
 		['an unknown snow condition', (v: Record<string, unknown>) => (v.snow_condition_now = 'x')],
 		['no shoveled_at echo', (v: Record<string, unknown>) => delete v.shoveled_at],
 		['a numeric shoveled_at', (v: Record<string, unknown>) => (v.shoveled_at = 1765000000)],
-		[
-			'a string snowfall since',
-			(v: Record<string, unknown>) => (v.snowfall_since_shoveled_cm = '1')
-		],
 		[
 			'an alternative without effort',
 			(v: Record<string, unknown>) => (v.alternatives = [{ plan: [] }])

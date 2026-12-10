@@ -199,7 +199,11 @@ export function headline(v: Verdict): Headline {
 	}
 }
 
-/** `"Cleared at 08:00 · 1 cm fallen since"`, `"Cleared yesterday at 22:00 · no snow since"`. */
+/**
+ * `"Cleared at 08:00 · 1.4 cm of new snow since"`, `"Cleared yesterday at 22:00 · no new snow
+ * since"`. The depth is `current_snow_cm`, all of which came after the clearing, so it matches
+ * "On the ground".
+ */
 export function cleared(v: Verdict): string | null {
 	const t = v.shoveled_at === null ? null : parseTime(v.shoveled_at);
 	if (!t) return null;
@@ -209,9 +213,21 @@ export function cleared(v: Verdict): string | null {
 	let when = `${weekday(p.weekday).slice(0, 3)} at ${hhmm}`;
 	if (days === 0) when = `at ${hhmm}`;
 	else if (days === -1) when = `yesterday at ${hhmm}`;
-	const since = v.snowfall_since_shoveled_cm ?? 0;
-	const fallen = Math.round(since * 10) > 0 ? `${formatCm(since)} fallen since` : 'no snow since';
+	const since = v.current_snow_cm;
+	const fallen =
+		Math.round(since * 10) > 0 ? `${formatCm(since)} of new snow since` : 'no new snow since';
 	return `Cleared ${when} · ${fallen}`;
+}
+
+/**
+ * `reason` for under the headline. A shovel verdict's reason opens with the plan the headline
+ * already says ("Shovel now. …"), so that sentence goes; the API keeps it for clients that show
+ * `reason` alone. Empty when nothing is left.
+ */
+export function reasonBody(v: Verdict): string {
+	if (!v.verdict.startsWith('shovel_') || !v.reason.startsWith('Shovel')) return v.reason;
+	const end = /\.(\s+|$)/.exec(v.reason);
+	return end ? v.reason.slice(end.index + end[0].length) : v.reason;
 }
 
 /** The UTC offset of the first parseable time among `times`, in minutes; null if none. */

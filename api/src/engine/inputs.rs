@@ -18,8 +18,7 @@ pub(super) struct Inputs<'a> {
     pub observed_depth: Option<f64>,
     /// When the user shovelled, in local time, as given.
     pub shoveled_at: Option<NaiveDateTime>,
-    /// Snowfall in the hours after the user's pass, up to the current hour.
-    pub snowfall_since_shoveled_cm: Option<f64>,
+    /// The reported depth; after a pass the user reported, the simulated depth since.
     pub current_snow_cm: f64,
     pub new_snow_next_24h_cm: f64,
     /// Forecast hours after the current hour.
@@ -51,24 +50,16 @@ impl<'a> Inputs<'a> {
             .find_map(|h| h.snow_depth_cm);
         let reported_cm = observed_depth.unwrap_or(0.0).max(0.0);
         let shoveled_at = shoveled_at.map(|t| t.with_timezone(&offset).naive_local());
-        let SpunUp { init, pass } = spin_up(
+        let init = spin_up(
             forecast,
             start,
             reported_cm,
             shoveled_at.map(|t| hour_of(t).min(start)),
         );
-        let current_snow_cm = match pass {
+        let current_snow_cm = match shoveled_at {
             Some(_) => init.depth_cm(),
             None => reported_cm,
         };
-        let snowfall_since_shoveled_cm = pass.map(|pass| {
-            forecast
-                .hours
-                .iter()
-                .filter(|h| h.time > pass && h.time <= start)
-                // Folding from +0.0: an empty sum of f64 is -0.0.
-                .fold(0.0, |sum, h| sum + h.snowfall_cm.max(0.0))
-        });
         let future: Vec<&Hour> = forecast.hours.iter().filter(|h| h.time > start).collect();
         let new_snow_next_24h_cm = future
             .iter()
@@ -84,7 +75,6 @@ impl<'a> Inputs<'a> {
             now_local,
             observed_depth,
             shoveled_at,
-            snowfall_since_shoveled_cm,
             current_snow_cm,
             new_snow_next_24h_cm,
             init,
@@ -128,12 +118,6 @@ fn hour_weather(h: &Hour) -> HourWeather {
     }
 }
 
-/// The pack at `start`, and the hour of the user's pass if there was one.
-struct SpunUp {
-    init: Pack,
-    pass: Option<NaiveDateTime>,
-}
-
 /// The pack at `start`. The depth reported at midnight at the start of yesterday (or at the
 /// forecast's first hour after it) becomes settled snow, carried through the past hours'
 /// weather, so recent thaws and freezes show.
@@ -152,7 +136,7 @@ fn spin_up(
     start: NaiveDateTime,
     current_cm: f64,
     shoveled: Option<NaiveDateTime>,
-) -> SpunUp {
+) -> Pack {
     let yesterday = start.date() - Duration::days(1);
     let from = yesterday
         .and_time(NaiveTime::MIN)
@@ -175,18 +159,12 @@ fn spin_up(
         } else {
             pack.scale_to_depth(current_cm);
         }
-        return SpunUp {
-            init: pack,
-            pass: None,
-        };
+        return pack;
     };
     // State k is the pack at `past[k].time`.
     let k = past.iter().rposition(|h| h.time <= at).unwrap_or(0);
     let (_, init) = plan::replay(&pack, &weather, &Plan::of(&[k]));
-    SpunUp {
-        init,
-        pass: Some(past.get(k).map_or(start, |h| h.time)),
-    }
+    init
 }
 
 /// Flags, per state, whether a daily `clear_by` time falls between it and the next state.

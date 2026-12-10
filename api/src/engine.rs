@@ -75,8 +75,6 @@ pub struct Verdict {
     pub new_snow_next_24h_cm: f64,
     /// [`Preferences::shoveled_at`], in local time.
     pub shoveled_at: Option<DateTime<FixedOffset>>,
-    /// Forecast snowfall from the hour of the user's pass to now; `None` without one.
-    pub snowfall_since_shoveled_cm: Option<f64>,
     pub reason: String,
     /// Every forecast hour after `now`, through the end of the forecast, if nobody shovels.
     pub hourly_projection: Vec<ProjectedHour>,
@@ -182,7 +180,6 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         now_local,
         observed_depth,
         shoveled_at,
-        snowfall_since_shoveled_cm,
         current_snow_cm,
         new_snow_next_24h_cm,
         future,
@@ -356,7 +353,6 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         current_snow_cm,
         new_snow_next_24h_cm,
         shoveled_at: shoveled_at.map(local),
-        snowfall_since_shoveled_cm,
         reason,
         hourly_projection,
     }

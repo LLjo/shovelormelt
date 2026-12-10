@@ -13,7 +13,6 @@ fn shoveled_now_is_echoed_and_clears_the_ground() {
     let v = body(&r);
     // 13:00 local in Stockholm.
     assert_eq!(v["shoveled_at"], "2026-12-10T13:00:00+01:00");
-    assert_eq!(v["snowfall_since_shoveled_cm"], 0.0);
     assert_eq!(v["current_snow_cm"], 0.0);
     assert!(!r.body.contains("-0.0"), "{}", r.body);
     // The same forecast is asked for, whatever the pass.
@@ -31,7 +30,6 @@ fn without_shoveled_at_the_echo_is_null() {
         assert_eq!(r.status, 200, "{query}: {}", r.body);
         let v = body(&r);
         assert_eq!(v["shoveled_at"], Value::Null, "{query}");
-        assert_eq!(v["snowfall_since_shoveled_cm"], Value::Null, "{query}");
         assert!(v["current_snow_cm"].as_f64().unwrap() > 5.0, "{query}");
     }
 }

@@ -53,3 +53,15 @@
   says the stored time expired) drops the stored time and refetches.
 - Mock API: `shoveled_at` is validated and echoed; the answer is the scenario's `shoveled` snapshot
   (cleared at the snapshot's 18:00), so "fallen since" is always 0 there.
+
+## Fix round 1
+
+- "6 cm fallen since" next to "On the ground 8.1 cm" disagreed: Open-Meteo snowfall is not the
+  model's depth (fresh snow lies lighter, then settles). `snowfall_since_shoveled_cm` is gone from
+  the API, the schemas and the docs; after a pass `current_snow_cm` already is the depth gained
+  since, so the card says "Cleared at 13:00 · 8.1 cm of new snow since", the same number as
+  "On the ground".
+- "Shovel now" headline over "Shovel now. …": the card drops the opening sentence of a shovel
+  verdict's reason (`reasonBody` in `format.ts`). The API's `reason` is unchanged, since the Home
+  Assistant guide sends it on its own as a notification. `no_snow` and `skip_it_melts` reasons do
+  not repeat their headline and stay whole.

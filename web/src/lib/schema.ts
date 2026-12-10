@@ -58,8 +58,6 @@ export interface Verdict {
 	new_snow_next_24h_cm: number;
 	/** The time the user cleared the snow, as the API assumed it; null when not given. */
 	shoveled_at: string | null;
-	/** Snowfall since `shoveled_at`; null without it. */
-	snowfall_since_shoveled_cm: number | null;
 	reason: string;
 }
 
@@ -96,7 +94,6 @@ export const VERDICT_KEYS = [
 	'current_snow_cm',
 	'new_snow_next_24h_cm',
 	'shoveled_at',
-	'snowfall_since_shoveled_cm',
 	'reason'
 ] as const satisfies readonly (keyof Verdict)[];
 
@@ -188,7 +185,6 @@ export function isVerdict(x: unknown): x is Verdict {
 		isFiniteNumber(x.current_snow_cm) &&
 		isFiniteNumber(x.new_snow_next_24h_cm) &&
 		(x.shoveled_at === null || typeof x.shoveled_at === 'string') &&
-		(x.snowfall_since_shoveled_cm === null || isFiniteNumber(x.snowfall_since_shoveled_cm)) &&
 		typeof x.reason === 'string'
 	);
 }
