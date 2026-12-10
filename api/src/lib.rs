@@ -26,9 +26,11 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .flatten()
         .is_some_and(|v| v.contains(r#""scheme":"http""#));
     if let Some(location) = visitor_is_http.then(|| https_redirect(&url)).flatten() {
-        let response = Response::redirect_with_status(Url::parse(&location)?, 301)?;
-        response.headers().set("Access-Control-Allow-Origin", "*")?;
-        return Ok(response);
+        // Redirect responses have immutable headers, so build this one by hand.
+        let headers = Headers::new();
+        headers.set("Location", &location)?;
+        headers.set("Access-Control-Allow-Origin", "*")?;
+        return Ok(Response::empty()?.with_status(301).with_headers(headers));
     }
     let method = req.method().to_string();
     let response = if api::is_rate_limited_path(&method, url.path()) && over_limit(&req, &env).await
