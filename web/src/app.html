@@ -7,12 +7,18 @@
 			name="description"
 			content="Should you shovel the snow, or will it melt on its own? A verdict for where you are."
 		/>
-		<meta name="theme-color" content="#ffffff" />
+		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#1d232a" media="(prefers-color-scheme: dark)" />
 		<link rel="icon" href="data:," />
 		<script>
 			try {
 				const t = localStorage.getItem('shovelormelt:theme');
-				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+				if (t === 'light' || t === 'dark') {
+					document.documentElement.dataset.theme = t;
+					// An explicit choice beats the media queries; keep in sync with ThemeToggle.svelte.
+					for (const m of document.querySelectorAll('meta[name="theme-color"]'))
+						m.setAttribute('content', t === 'dark' ? '#1d232a' : '#ffffff');
+				}
 				if (localStorage.getItem('shovelormelt:place')) document.documentElement.dataset.place = '';
 			} catch {}
 		</script>

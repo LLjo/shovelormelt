@@ -77,10 +77,25 @@ describe('headline', () => {
 		});
 	});
 
-	it('melt_tonight', () => {
-		expect(
-			headline({ ...base, verdict: 'melt_tonight', melt_by: '2026-12-10T23:00:00+01:00' })
-		).toEqual({ title: 'Skip it — melts by tonight', when: 'Thu 23:00' });
+	it('melt_tonight says tonight, morning or tomorrow from melt_by', () => {
+		const tonight = (melt_by: string, generated_at = base.generated_at) =>
+			headline({ ...base, verdict: 'melt_tonight', melt_by, generated_at });
+		expect(tonight('2026-12-10T23:00:00+01:00')).toEqual({
+			title: 'Skip it — melts by tonight',
+			when: 'Thu 23:00'
+		});
+		// Just past midnight still reads as tonight.
+		expect(tonight('2026-12-11T02:00:00+01:00').title).toBe('Skip it — melts by tonight');
+		expect(tonight('2026-12-11T05:00:00+01:00', '2026-12-10T22:30:00Z')).toEqual({
+			title: 'Skip it — melts by tonight',
+			when: 'Fri 05:00'
+		});
+		expect(tonight('2026-12-11T08:00:00+01:00').title).toBe('Skip it — melts by morning');
+		expect(tonight('2026-12-11T13:00:00+01:00').title).toBe('Skip it — melts by tomorrow');
+		// Generated at Thu 23:30Z = Fri 00:30 local: a melt at Fri 05:00 is the same night.
+		expect(tonight('2026-12-11T05:00:00+01:00', '2026-12-10T23:30:00Z').title).toBe(
+			'Skip it — melts by tonight'
+		);
 	});
 
 	it('melt_soon says today, tomorrow or a weekday', () => {

@@ -1,4 +1,11 @@
-import { getJson, isFiniteNumber, isRecord, type ApiResult } from './api.ts';
+import {
+	getJson,
+	isFiniteNumber,
+	isRecord,
+	type ApiFailure,
+	type ApiResult,
+	type FailureCopy
+} from './api.ts';
 
 export const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 
@@ -62,4 +69,27 @@ export async function searchCities(
 		if (place) places.push(place);
 	}
 	return { ok: true, data: places };
+}
+
+/** User-facing copy for a failed city search (Open-Meteo, not the Shovel or Melt API). */
+export function describeSearchFailure(f: ApiFailure): FailureCopy {
+	if (f.kind === 'network') {
+		return {
+			title: "Can't reach the city search",
+			detail: 'Check your connection and try again.',
+			retryAfterSeconds: null
+		};
+	}
+	if (f.kind === 'http' && f.status === 429) {
+		return {
+			title: 'Too many searches',
+			detail: 'Please wait a moment and try again.',
+			retryAfterSeconds: f.retryAfterSeconds
+		};
+	}
+	return {
+		title: "City search isn't working right now",
+		detail: 'Please try again in a few minutes.',
+		retryAfterSeconds: null
+	};
 }

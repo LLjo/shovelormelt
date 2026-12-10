@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GEOCODING_URL, placeLabel, searchCities } from './geocode.ts';
+import { describeSearchFailure, GEOCODING_URL, placeLabel, searchCities } from './geocode.ts';
 
 function fakeFetch(body: unknown, status = 200) {
 	const calls: string[] = [];
@@ -84,5 +84,24 @@ describe('placeLabel', () => {
 		);
 		expect(placeLabel(['Singapore', 'Singapore', 'Singapore'])).toBe('Singapore');
 		expect(placeLabel(['Oslo', '', 'Norway'])).toBe('Oslo, Norway');
+	});
+});
+
+describe('describeSearchFailure', () => {
+	const http = (status: number) =>
+		({ kind: 'http', status, code: 'unknown', message: '', retryAfterSeconds: 5 }) as const;
+
+	it('talks about the city search, not the Shovel or Melt API', () => {
+		expect(describeSearchFailure({ kind: 'network', message: 'x' }).title).toBe(
+			"Can't reach the city search"
+		);
+		expect(describeSearchFailure(http(429))).toEqual({
+			title: 'Too many searches',
+			detail: 'Please wait a moment and try again.',
+			retryAfterSeconds: 5
+		});
+		for (const f of [http(400), http(500), { kind: 'invalid_response', message: 'x' } as const]) {
+			expect(describeSearchFailure(f).title).toBe("City search isn't working right now");
+		}
 	});
 });

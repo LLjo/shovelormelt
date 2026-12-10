@@ -104,4 +104,37 @@ describe('depthChart', () => {
 			'Snow depth over the next 48 hours: from 5 cm to 0 cm.'
 		);
 	});
+
+	it('draws the current depth as "Now", an hour before the first projected hour', () => {
+		const c = depthChart(hours(72, melting), null, 5.4);
+		// 1 "now" point + 48 hours, so the window spans exactly 48 h.
+		expect(c?.line.split('L')).toHaveLength(49);
+		expect(c?.line.startsWith('M0,0L')).toBe(false);
+		expect(c?.max).toBe(10);
+		expect(c?.ticks).toEqual([
+			{ x: 0, label: 'Now', primary: true },
+			{ x: 25, label: 'Fri 01:00', primary: false },
+			{ x: 50, label: 'Fri 13:00', primary: true },
+			{ x: 75, label: 'Sat 01:00', primary: false },
+			{ x: 100, label: 'Sat 13:00', primary: true }
+		]);
+		expect(c?.summary).toBe('Snow depth over the next 48 hours: from 5.4 cm to 0 cm.');
+	});
+
+	it('places the melt marker with a "now" point', () => {
+		const h = hours(48, melting);
+		// Hour index 9 becomes point index 10 of 49.
+		expect(depthChart(h, iso(START + 9 * 3_600_000), 5)?.meltX).toBe(20.83);
+	});
+
+	it('draws "now" plus a single projected hour', () => {
+		expect(
+			depthChart(
+				hours(1, () => 0),
+				null,
+				5
+			)?.line
+		).toBe('M0,0L100,100');
+		expect(depthChart([], null, 3)).toBeNull();
+	});
 });

@@ -73,12 +73,16 @@ export function clock(iso: string): string {
 	return `${pad(p.hh)}:${pad(p.mm)}`;
 }
 
+/** `"Thu 23:00"` for an instant shown at a UTC offset. */
+export function dayClockAt(utcMs: number, offsetMinutes: number): string {
+	const p = localParts(utcMs, offsetMinutes);
+	return `${weekday(p.weekday).slice(0, 3)} ${pad(p.hh)}:${pad(p.mm)}`;
+}
+
 /** `"Thu 23:00"`, or `""` for an unparseable time. */
 export function dayClock(iso: string): string {
 	const t = parseTime(iso);
-	if (!t) return '';
-	const p = localParts(t.utcMs, t.offsetMinutes);
-	return `${weekday(p.weekday).slice(0, 3)} ${pad(p.hh)}:${pad(p.mm)}`;
+	return t ? dayClockAt(t.utcMs, t.offsetMinutes) : '';
 }
 
 function localDay(utcMs: number, offsetMinutes: number): number {
@@ -99,22 +103,36 @@ export function headline(v: Verdict): Headline {
 		case 'melt_tonight':
 		case 'melt_soon': {
 			const melt = v.melt_by === null ? null : parseTime(v.melt_by);
-			const when = melt && v.melt_by !== null ? dayClock(v.melt_by) : null;
-			if (v.verdict === 'melt_tonight') return { title: 'Skip it — melts by tonight', when };
-			if (!melt) return { title: 'Skip it — melts soon', when: null };
+			if (!melt) {
+				const title = v.verdict === 'melt_tonight' ? 'melts by tonight' : 'melts soon';
+				return { title: `Skip it — ${title}`, when: null };
+			}
+			const when = dayClockAt(melt.utcMs, melt.offsetMinutes);
 			const generated = parseTime(v.generated_at);
+			// Whole local days between now and the melt, both seen at the location's offset.
 			const days = generated
 				? localDay(melt.utcMs, melt.offsetMinutes) - localDay(generated.utcMs, melt.offsetMinutes)
 				: null;
-			const day =
-				days === 0
-					? 'today'
-					: days === 1
-						? 'tomorrow'
-						: weekday(localParts(melt.utcMs, melt.offsetMinutes).weekday);
+			const local = localParts(melt.utcMs, melt.offsetMinutes);
+			if (v.verdict === 'melt_tonight') {
+				// The API's "tonight" runs to the next morning or later; word it after melt_by.
+				const day =
+					days === null || days <= 0 || (days === 1 && local.hh < 6)
+						? 'tonight'
+						: days === 1 && local.hh < 12
+							? 'morning'
+							: 'tomorrow';
+				return { title: `Skip it — melts by ${day}`, when };
+			}
+			const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : weekday(local.weekday);
 			return { title: `Skip it — melts by ${day}`, when };
 		}
 	}
+}
+
+/** Rounds to 2 decimals. */
+export function round2(n: number): number {
+	return Math.round(n * 100) / 100;
 }
 
 /** One decimal, without a trailing `.0`: `5 cm`, `0.4 cm`, `12.3 cm`. */

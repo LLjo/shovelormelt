@@ -1,23 +1,40 @@
 <script lang="ts">
-	import type { Forecast } from '#lib/api.ts';
+	import type { Forecast, Load } from '#lib/api.ts';
 	import { depthChart } from '#lib/chart.ts';
 
 	let {
 		forecast,
 		meltBy,
-		state
-	}: { forecast: Forecast | null; meltBy: string | null; state: 'loading' | 'ready' | 'error' } =
-		$props();
+		nowCm,
+		retryIn,
+		onretry
+	}: {
+		forecast: Load<Forecast>;
+		meltBy: string | null;
+		/** The verdict's current depth; null while the verdict is still loading. */
+		nowCm: number | null;
+		retryIn: number;
+		onretry: () => void;
+	} = $props();
 
 	const chart = $derived(
-		state === 'ready' && forecast ? depthChart(forecast.hourly_projection, meltBy) : null
+		forecast.status === 'ready' && nowCm !== null
+			? depthChart(forecast.data.hourly_projection, meltBy, nowCm)
+			: null
 	);
 </script>
 
 <section class="card bg-base-100 shadow" aria-labelledby="depth-chart-title">
 	<div class="card-body gap-3 p-4 sm:p-6">
 		<h2 id="depth-chart-title" class="card-title text-lg">Snow depth, next 48 h</h2>
-		{#if state === 'loading'}
+		{#if forecast.status === 'error'}
+			<div class="flex h-48 flex-col items-center justify-center gap-3 sm:h-64">
+				<p class="grow-0 text-base-content/80">Chart unavailable right now.</p>
+				<button type="button" class="btn btn-sm" disabled={retryIn > 0} onclick={onretry}>
+					{retryIn > 0 ? `Try again in ${retryIn} s` : 'Try again'}
+				</button>
+			</div>
+		{:else if forecast.status !== 'ready' || nowCm === null}
 			<div class="skeleton h-48 w-full sm:h-64" aria-hidden="true"></div>
 		{:else if chart}
 			<!-- DaisyUI styles `.card figure` as a centred flex box with overflow hidden; undo both. -->

@@ -3,6 +3,8 @@
 
 	type Theme = 'light' | 'dark';
 	const KEY = 'shovelormelt:theme';
+	// Browser chrome colour per theme; app.html applies the stored choice before first paint.
+	const THEME_COLOR: Record<Theme, string> = { light: '#ffffff', dark: '#1d232a' };
 
 	let theme = $state<Theme>('light');
 
@@ -15,6 +17,9 @@
 	function toggle() {
 		theme = theme === 'dark' ? 'light' : 'dark';
 		document.documentElement.dataset.theme = theme;
+		for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+			meta.setAttribute('content', THEME_COLOR[theme]);
+		}
 		try {
 			localStorage.setItem(KEY, theme);
 		} catch {

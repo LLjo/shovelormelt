@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { describeFailure } from '#lib/api.ts';
-	import { searchCities, type Place } from '#lib/geocode.ts';
+	import { describeSearchFailure, searchCities, type Place } from '#lib/geocode.ts';
 	import { locate, type LocateFailure } from '#lib/location.ts';
 
 	let { place, busy, onpick }: { place: Place | null; busy: boolean; onpick: (p: Place) => void } =
@@ -29,11 +28,19 @@
 
 	const expanded = $derived(place === null || changing);
 
-	async function pick(p: Place) {
-		changing = false;
+	/** Drops any search in flight and every message, so none resurfaces on the next "Change". */
+	function reset() {
+		searchController?.abort();
+		searchController = null;
+		searching = false;
 		results = null;
 		searchError = null;
 		locateNotice = null;
+	}
+
+	async function pick(p: Place) {
+		changing = false;
+		reset();
 		onpick(p);
 		// The picker collapses; keep focus on the control that replaces it.
 		await tick();
@@ -56,16 +63,14 @@
 
 	async function search(event: SubmitEvent) {
 		event.preventDefault();
-		searchController?.abort();
-		const controller = new AbortController();
-		searchController = controller;
 		const q = query.trim();
+		reset();
 		if (!q) {
-			results = null;
-			searchError = null;
 			searchInput?.focus();
 			return;
 		}
+		const controller = new AbortController();
+		searchController = controller;
 		searching = true;
 		searchError = null;
 		const res = await searchCities(q, { signal: controller.signal });
@@ -76,7 +81,7 @@
 			searchedFor = q;
 		} else if (res.error.kind !== 'aborted') {
 			results = null;
-			const copy = describeFailure(res.error);
+			const copy = describeSearchFailure(res.error);
 			searchError = { title: copy.title, detail: copy.detail };
 		}
 	}
@@ -89,7 +94,7 @@
 
 	async function cancel() {
 		changing = false;
-		results = null;
+		reset();
 		await tick();
 		changeButton?.focus();
 	}

@@ -8,6 +8,7 @@
 		type ApiFailure,
 		type ApiResult,
 		type Forecast,
+		type Load,
 		type Verdict
 	} from '#lib/api.ts';
 	import DepthChart from '#lib/components/DepthChart.svelte';
@@ -18,12 +19,6 @@
 	import type { Place } from '#lib/geocode.ts';
 	import { loadPlace, savePlace } from '#lib/location.ts';
 	import { pageTitle } from '#lib/title.ts';
-
-	type Load<T> =
-		| { status: 'idle' }
-		| { status: 'loading' }
-		| { status: 'ready'; data: T }
-		| { status: 'error'; failure: ApiFailure };
 
 	let place = $state<Place | null>(null);
 	let verdict = $state<Load<Verdict>>({ status: 'idle' });
@@ -46,17 +41,28 @@
 		return '';
 	});
 
+	/** `localStorage`, or null where reading it throws (site data blocked). */
+	function storage(): Storage | null {
+		try {
+			return window.localStorage;
+		} catch {
+			return null;
+		}
+	}
+
 	function stopTicker() {
 		if (ticker !== null) clearInterval(ticker);
 		ticker = null;
 		retryAt = null;
 	}
 
-	function startTicker(seconds: number) {
-		stopTicker();
+	/** Holds the retry buttons until `Retry-After` has passed; the later deadline wins. */
+	function holdRetry(f: ApiFailure) {
+		const seconds = f.kind === 'http' ? f.retryAfterSeconds : null;
+		if (seconds === null || seconds <= 0) return;
 		now = Date.now();
-		retryAt = now + seconds * 1000;
-		ticker = setInterval(() => {
+		retryAt = Math.max(retryAt ?? 0, now + seconds * 1000);
+		ticker ??= setInterval(() => {
 			now = Date.now();
 			if (retryAt !== null && now >= retryAt) stopTicker();
 		}, 1000);
@@ -65,42 +71,50 @@
 	function settle<T>(res: ApiResult<T>): Load<T> | null {
 		if (res.ok) return { status: 'ready', data: res.data };
 		if (res.error.kind === 'aborted') return null;
+		holdRetry(res.error);
 		return { status: 'error', failure: res.error };
+	}
+
+	function fetchVerdict(p: Place, c: AbortController) {
+		verdict = { status: 'loading' };
+		void getVerdict(p.latitude, p.longitude, { signal: c.signal }).then((res) => {
+			if (c !== controller) return;
+			verdict = settle(res) ?? verdict;
+		});
+	}
+
+	function fetchForecast(p: Place, c: AbortController) {
+		forecast = { status: 'loading' };
+		void getForecast(p.latitude, p.longitude, { signal: c.signal }).then((res) => {
+			if (c !== controller) return;
+			forecast = settle(res) ?? forecast;
+		});
 	}
 
 	function load(p: Place) {
 		place = p;
-		savePlace(localStorage, p);
+		const s = storage();
+		if (s) savePlace(s, p);
 		controller?.abort();
 		const c = new AbortController();
 		controller = c;
 		stopTicker();
-		verdict = { status: 'loading' };
-		forecast = { status: 'loading' };
-
-		void getVerdict(p.latitude, p.longitude, { signal: c.signal }).then((res) => {
-			const next = settle(res);
-			if (next === null || c !== controller) return;
-			verdict = next;
-			if (next.status === 'error') {
-				const seconds = describeFailure(next.failure).retryAfterSeconds;
-				if (seconds !== null && seconds > 0) startTicker(seconds);
-			}
-		});
-		void getForecast(p.latitude, p.longitude, { signal: c.signal }).then((res) => {
-			const next = settle(res);
-			if (next === null || c !== controller) return;
-			forecast = next;
-		});
+		fetchVerdict(p, c);
+		fetchForecast(p, c);
 	}
 
+	/** Re-fetches only what failed, so a retry spends no rate limit on what already loaded. */
 	function retry() {
-		if (place) load(place);
+		if (!place || !controller) return;
+		stopTicker();
+		if (verdict.status === 'error') fetchVerdict(place, controller);
+		if (forecast.status === 'error') fetchForecast(place, controller);
 	}
 
 	onMount(() => {
 		mounted = true;
-		const saved = loadPlace(localStorage);
+		const s = storage();
+		const saved = s ? loadPlace(s) : null;
 		if (saved) load(saved);
 		return () => {
 			controller?.abort();
@@ -176,13 +190,11 @@
 
 				{#if verdict.status === 'loading' || verdict.status === 'ready'}
 					<DepthChart
-						forecast={forecast.status === 'ready' ? forecast.data : null}
+						{forecast}
 						meltBy={verdict.status === 'ready' ? verdict.data.melt_by : null}
-						state={forecast.status === 'ready'
-							? 'ready'
-							: forecast.status === 'error'
-								? 'error'
-								: 'loading'}
+						nowCm={verdict.status === 'ready' ? verdict.data.current_snow_cm : null}
+						{retryIn}
+						onretry={retry}
 					/>
 				{/if}
 			</div>

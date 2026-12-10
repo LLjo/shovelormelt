@@ -86,6 +86,13 @@ export type ApiFailure =
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiFailure };
 
+/** The state of one request in the UI. */
+export type Load<T> =
+	| { status: 'idle' }
+	| { status: 'loading' }
+	| { status: 'ready'; data: T }
+	| { status: 'error'; failure: ApiFailure };
+
 export interface RequestOptions {
 	fetch?: typeof fetch;
 	signal?: AbortSignal;

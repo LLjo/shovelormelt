@@ -1,4 +1,5 @@
 import { isFiniteNumber, isRecord } from './api.ts';
+import { round2 } from './format.ts';
 import type { Place } from './geocode.ts';
 
 export const PLACE_KEY = 'shovelormelt:place';
@@ -37,8 +38,6 @@ export function savePlace(storage: Pick<Storage, 'setItem'>, place: Place): void
 
 export type LocateFailure = 'unsupported' | 'denied' | 'unavailable' | 'timeout';
 export type LocateResult = { ok: true; place: Place } | { ok: false; reason: LocateFailure };
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Asks the browser for the current position. */
 export function locate(geo: Geolocation | undefined): Promise<LocateResult> {
