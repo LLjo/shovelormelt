@@ -28,6 +28,7 @@ export default ts.config(
 			'.wrangler/',
 			'.cloudflare/',
 			'.deploy/',
+			'worker-entry.js',
 			'dist/',
 			'node_modules/'
 		]
