@@ -132,6 +132,27 @@ pub fn parse_upstream(status: u16, body: &str) -> Result<Forecast, ApiError> {
     weather::parse_forecast(body).map_err(|e| ApiError::upstream_invalid(e.to_string()))
 }
 
+/// [`parse_upstream`], and the forecast can back a verdict at `now`. Only an answer that
+/// passes this is worth caching: anything else would keep failing after Open-Meteo recovers.
+pub fn usable_upstream(status: u16, body: &str, now: DateTime<Utc>) -> Result<Forecast, ApiError> {
+    let forecast = parse_upstream(status, body)?;
+    check_usable(&forecast, now)?;
+    Ok(forecast)
+}
+
+fn check_usable(forecast: &Forecast, now: DateTime<Utc>) -> Result<(), ApiError> {
+    engine::check_usable(forecast, now).map_err(|e| match e {
+        Unusable::NonFinite => {
+            ApiError::upstream_invalid("the weather service sent values that are not numbers")
+        }
+        Unusable::NoFutureHours => ApiError::new(
+            503,
+            "forecast_stale",
+            "the weather service has no forecast after the current hour",
+        ),
+    })
+}
+
 /// The error for an upstream that could not be reached at all.
 pub fn upstream_unreachable(detail: impl std::fmt::Display) -> ApiError {
     ApiError::upstream_unavailable(format!(
@@ -333,16 +354,7 @@ async fn assess(
 ) -> Result<(Coords, engine::Verdict, CacheStatus), ApiError> {
     let coords = Coords::from_query(url)?;
     let (forecast, cache) = upstream.forecast(coords).await?;
-    engine::check_usable(&forecast, now).map_err(|e| match e {
-        Unusable::NonFinite => {
-            ApiError::upstream_invalid("the weather service sent values that are not numbers")
-        }
-        Unusable::NoFutureHours => ApiError::new(
-            503,
-            "forecast_stale",
-            "the weather service has no forecast after the current hour",
-        ),
-    })?;
+    check_usable(&forecast, now)?;
     Ok((coords, engine::assess(&forecast, now), cache))
 }
 

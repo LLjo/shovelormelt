@@ -14,11 +14,11 @@ const fixture = JSON.parse(
 	readFileSync(new URL('../fixtures/open-meteo-stockholm.json', import.meta.url), 'utf8')
 );
 
-/** The fixture, moved so that it runs from yesterday 00:00 local, like a live response. */
-function liveFixture() {
+/** The fixture, moved so that it starts at 00:00 local `daysAgo` days ago. */
+function shiftedFixture(daysAgo) {
 	const offsetMs = fixture.utc_offset_seconds * 1000;
 	const local = new Date(Date.now() + offsetMs);
-	const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - 1);
+	const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - daysAgo);
 	const time = fixture.hourly.time.map((_, i) =>
 		new Date(start + i * 3600_000).toISOString().slice(0, 16)
 	);
@@ -37,6 +37,16 @@ async function freePort() {
 	return port;
 }
 
+/** What the mock Open-Meteo answers. */
+const answers = {
+	// Like a live response: from yesterday 00:00 local.
+	good: () => [200, JSON.stringify(shiftedFixture(1))],
+	// Ended a week ago.
+	stale: () => [200, JSON.stringify(shiftedFixture(10))],
+	garbage: () => [200, '<html>'],
+	down: () => [500, 'oops']
+};
+let answer = 'good';
 let upstream;
 let upstreamCalls = [];
 let wrangler;
@@ -47,8 +57,9 @@ let output = '';
 before(async () => {
 	upstream = createServer((req, res) => {
 		upstreamCalls.push(req.url);
-		res.writeHead(200, { 'content-type': 'application/json' });
-		res.end(JSON.stringify(liveFixture()));
+		const [status, body] = answers[answer]();
+		res.writeHead(status, { 'content-type': 'application/json' });
+		res.end(body);
 	});
 	const upstreamPort = await listen(upstream);
 	const port = await freePort();
@@ -121,6 +132,31 @@ test('a verdict, then the same verdict from the cache', async () => {
 	assert.equal(forecast.headers.get('x-cache'), 'HIT');
 	assert.ok((await forecast.json()).hourly_projection.length > 0);
 	assert.equal(upstreamCalls.length, 1);
+});
+
+test('a bad upstream answer is not cached: the next call after recovery is a 200', async () => {
+	const cases = [
+		['stale', 503, 'forecast_stale'],
+		['garbage', 502, 'upstream_invalid'],
+		['down', 502, 'upstream_unavailable']
+	];
+	for (const [i, [bad, status, error]] of cases.entries()) {
+		// A location of its own, so no earlier test has cached it.
+		const url = `${base}/v1/verdict?lat=${10 + i}&lon=20`;
+		const calls = upstreamCalls.length;
+		answer = bad;
+		try {
+			const failed = await fetch(url);
+			assert.equal(failed.status, status, bad);
+			assert.equal((await failed.json()).error, error);
+		} finally {
+			answer = 'good';
+		}
+		const recovered = await fetch(url);
+		assert.equal(recovered.status, 200, `${bad}: ${await recovered.clone().text()}`);
+		assert.equal(recovered.headers.get('x-cache'), 'MISS', bad);
+		assert.equal(upstreamCalls.length, calls + 2, bad);
+	}
 });
 
 test('bad coordinates are a 400 JSON error', async () => {

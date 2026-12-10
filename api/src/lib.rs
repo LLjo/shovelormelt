@@ -22,14 +22,16 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     {
         api::rate_limited()
     } else {
+        let now = now();
         let upstream = CachedOpenMeteo {
+            now,
             origin: url.origin().ascii_serialization(),
             base: env
                 .var("OPEN_METEO_URL")
                 .map(|v| v.to_string())
                 .unwrap_or_else(|_| weather::OPEN_METEO_URL.to_string()),
         };
-        api::handle(&method, &url, &upstream, now()).await
+        api::handle(&method, &url, &upstream, now).await
     };
     into_response(response)
 }
@@ -83,6 +85,8 @@ fn into_response(r: ApiResponse) -> Result<Response> {
 
 /// Open-Meteo behind the Workers Cache API, keyed by rounded coordinates.
 struct CachedOpenMeteo {
+    /// What a forecast must still cover to be cached or reused.
+    now: DateTime<Utc>,
     /// Origin of the incoming request; cache keys live under it.
     origin: String,
     base: String,
@@ -97,7 +101,7 @@ impl Upstream for CachedOpenMeteo {
         let cache = Cache::default();
         if let Some(mut hit) = cache.get(&key, false).await.ok().flatten() {
             if let Ok(body) = hit.text().await {
-                if let Ok(forecast) = api::parse_upstream(200, &body) {
+                if let Ok(forecast) = api::usable_upstream(200, &body, self.now) {
                     console_log!("open-meteo cache HIT {}", coords.key());
                     return Ok((forecast, CacheStatus::Hit));
                 }
@@ -114,9 +118,10 @@ impl Upstream for CachedOpenMeteo {
             .await
             .map_err(api::upstream_unreachable)?;
         let body = response.text().await.map_err(api::upstream_unreachable)?;
-        let forecast = api::parse_upstream(response.status_code(), &body)?;
+        // Only forecasts that can back a verdict are cached, so a bad answer is retried on the
+        // next request instead of being served for the whole TTL.
+        let forecast = api::usable_upstream(response.status_code(), &body, self.now)?;
 
-        // Only forecasts that parsed are cached.
         let headers = Headers::new();
         let cache_control = format!("public, max-age={}", api::UPSTREAM_TTL_SECONDS);
         let stored = headers

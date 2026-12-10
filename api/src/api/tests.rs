@@ -268,6 +268,34 @@ fn a_forecast_that_ends_before_now_is_a_503_not_a_verdict() {
     assert_eq!(r.status, 200, "{}", r.body);
 }
 
+#[test]
+fn only_usable_upstream_answers_are_worth_caching() {
+    assert!(usable_upstream(200, STOCKHOLM, now()).is_ok());
+    let later = now() + Duration::days(3);
+    assert_eq!(
+        usable_upstream(200, STOCKHOLM, later).unwrap_err().code,
+        "forecast_stale"
+    );
+    // Every temperature null: parsing drops every hour.
+    let mut all_null: Value = serde_json::from_str(STOCKHOLM).unwrap();
+    let hours = all_null["hourly"]["time"].as_array().unwrap().len();
+    all_null["hourly"]["temperature_2m"] = Value::Array(vec![Value::Null; hours]);
+    assert_eq!(
+        usable_upstream(200, &all_null.to_string(), now())
+            .unwrap_err()
+            .code,
+        "forecast_stale"
+    );
+    assert_eq!(
+        usable_upstream(200, "<html>", now()).unwrap_err().code,
+        "upstream_invalid"
+    );
+    assert_eq!(
+        usable_upstream(500, STOCKHOLM, now()).unwrap_err().code,
+        "upstream_unavailable"
+    );
+}
+
 // --- Rate limit ---
 
 #[test]
