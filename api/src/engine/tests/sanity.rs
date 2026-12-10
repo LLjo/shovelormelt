@@ -11,7 +11,12 @@ use super::super::*;
 
 /// The best plan for `f`, as the planner scores it, and whether doing nothing competed.
 fn best(f: &Forecast) -> (plan::Scored, bool) {
-    let i = inputs::Inputs::new(f, now());
+    best_shoveled(f, None)
+}
+
+/// [`best`], the snow cleared at `shoveled_at`.
+fn best_shoveled(f: &Forecast, shoveled_at: Option<DateTime<Utc>>) -> (plan::Scored, bool) {
+    let i = inputs::Inputs::new(f, now(), shoveled_at);
     let may_leave = LeftAlone::new(&i.init, &i.weather, i.window).may_leave();
     let deadlines = vec![false; i.window + 1];
     let outcome = plan::search(
@@ -26,7 +31,7 @@ fn best(f: &Forecast) -> (plan::Scored, bool) {
 
 /// What each of `plans` costs for `f`, as the planner prices it.
 fn plan_costs(f: &Forecast, plans: &[plan::Plan]) -> Vec<f64> {
-    let i = inputs::Inputs::new(f, now());
+    let i = inputs::Inputs::new(f, now(), None);
     let deadlines = vec![false; i.window + 1];
     plan::costs(
         &i.init,
@@ -129,12 +134,34 @@ fn more_snowfall_never_lowers_the_total_effort() {
 }
 
 #[test]
+fn more_snowfall_after_a_users_pass_never_lowers_the_cost() {
+    // Snowfall from 6 h ago on scaled up: what fell since the pass, and what is still to come.
+    let shoveled = now() - chrono::Duration::hours(6);
+    for (name, f) in all() {
+        let mut last = 0.0;
+        for k in [1.0, 1.2, 1.5, 2.0, 3.0] {
+            let mut f = f.clone();
+            for h in f.hours.iter_mut().filter(|h| h.time > local(10, 12)) {
+                h.snowfall_cm *= k;
+            }
+            let (b, _) = best_shoveled(&f, Some(shoveled));
+            assert!(
+                b.cost >= last - 1e-9,
+                "{name} x{k}: cost {} < {last}",
+                b.cost
+            );
+            last = b.cost;
+        }
+    }
+}
+
+#[test]
 fn every_plan_costs_more_with_more_future_snowfall() {
     // The plans compete as a fixed set, so if each one's cost rises with the snowfall, the
     // cheapest one's does too.
     let worst = on_all_cores(22_000..22_200, |seed| {
         let f = random_forecast(seed);
-        let plans = some_plans(seed, inputs::Inputs::new(&f, now()).window + 1, 200);
+        let plans = some_plans(seed, inputs::Inputs::new(&f, now(), None).window + 1, 200);
         let mut worst = Worst::default();
         let mut last: Option<(f64, Vec<f64>)> = None;
         for k in SNOWFALL_STEPS {
@@ -168,7 +195,7 @@ fn the_search_finds_the_cheapest_plan() {
         for k in [1.0, 2.0] {
             let f = scaled_snowfall(&random_forecast(seed), k);
             let (b, may_leave) = best(&f);
-            let plans = some_plans(seed, inputs::Inputs::new(&f, now()).window + 1, 100);
+            let plans = some_plans(seed, inputs::Inputs::new(&f, now(), None).window + 1, 100);
             let costs = plan_costs(&f, &plans);
             let own = plan_costs(&f, &[b.plan])[0];
             assert!(

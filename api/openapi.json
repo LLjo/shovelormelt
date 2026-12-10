@@ -4,7 +4,7 @@
     "title": "Shovel or Melt API",
     "version": "1.0.0",
     "summary": "Should I shovel the snow, or will it melt on its own?",
-    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. The API calls the weather service at most a fixed number of times per UTC day; past that, a location is answered from an older copy of its forecast if one is cached (`X-Cache: STALE`), otherwise with a 503 `daily_capacity` until 00:00 UTC. Times are ISO 8601 with the location's UTC offset. Units are in the field names."
+    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. The API calls the weather service at most a fixed number of times per UTC day; past that, a location is answered from an older copy of its forecast if one is cached (`X-Cache: STALE`), otherwise with a 503 `daily_capacity` until 00:00 UTC. Times are ISO 8601 with the location's UTC offset. Units are in the field names. Cleared the snow already? Pass `shoveled_at` and only what falls after it counts."
   },
   "servers": [
     {
@@ -19,7 +19,8 @@
         "description": "The shovelling plan for a location, as of now: when to shovel to spend the least effort over the next 48 hours, which may be not at all. The snow on the ground is simulated hour by hour (depth, weight, wetness, refreezing into crust and ice), every plan of up to 4 passes is priced, and the cheapest one across 13 slightly perturbed forecasts wins. The hourly projection behind the plan is not included: `GET /v1/forecast` serves it, so a client that polls (such as Home Assistant) gets a small response.",
         "parameters": [
           { "$ref": "#/components/parameters/lat" },
-          { "$ref": "#/components/parameters/lon" }
+          { "$ref": "#/components/parameters/lon" },
+          { "$ref": "#/components/parameters/shoveled_at" }
         ],
         "responses": {
           "200": {
@@ -47,7 +48,8 @@
         "description": "Every forecast hour after now: the weather, and what the snow on the ground does if nobody shovels (depth, weight, condition, and the effort to clear it at that hour). Use it for charts. This is the hourly projection of the verdict; `GET /v1/verdict` leaves it out.",
         "parameters": [
           { "$ref": "#/components/parameters/lat" },
-          { "$ref": "#/components/parameters/lon" }
+          { "$ref": "#/components/parameters/lon" },
+          { "$ref": "#/components/parameters/shoveled_at" }
         ],
         "responses": {
           "200": {
@@ -134,6 +136,17 @@
         "description": "Longitude in degrees. Rounded to 2 decimals.",
         "schema": { "type": "number", "minimum": -180, "maximum": 180 },
         "example": 18.07
+      },
+      "shoveled_at": {
+        "name": "shoveled_at",
+        "in": "query",
+        "required": false,
+        "description": "When the snow was last cleared: an RFC 3339 time with a UTC offset (`2026-12-10T08:00:00+01:00`, `2026-12-10T07:00:00Z`), or `now`. It must lie within the last 72 hours; up to 5 minutes ahead of the server's clock counts as now. The snow and ice on the ground at the start of that hour are removed, and the simulation carries on from bare ground: only snow that falls (and melts or freezes) after it counts. An empty value is the same as leaving it out. Anything else is a 400 `invalid_shoveled_at`.",
+        "schema": { "type": "string" },
+        "examples": {
+          "now": { "value": "now" },
+          "time": { "value": "2026-12-10T08:00:00+01:00" }
+        }
       }
     },
     "headers": {
@@ -148,7 +161,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "`lat` or `lon` is missing, not a number, or out of range (`invalid_coordinates`).",
+        "description": "`lat` or `lon` is missing, not a number, or out of range (`invalid_coordinates`), or `shoveled_at` is not a time, older than 72 hours or in the future (`invalid_shoveled_at`).",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" },
@@ -203,6 +216,8 @@
           "confidence",
           "current_snow_cm",
           "new_snow_next_24h_cm",
+          "shoveled_at",
+          "snowfall_since_shoveled_cm",
           "reason"
         ],
         "properties": {
@@ -241,8 +256,18 @@
             "maximum": 1,
             "description": "How often the same plan wins across 13 perturbed forecasts (temperature ±0.5 and ±1.5 °C, snowfall ±30 %), lowered when the forecast is short or reports no snow depth."
           },
-          "current_snow_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground now." },
+          "current_snow_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground now. With `shoveled_at`, the simulated depth since the snow was cleared." },
           "new_snow_next_24h_cm": { "type": "number", "minimum": 0, "description": "Snowfall forecast for the next 24 hours." },
+          "shoveled_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The `shoveled_at` the verdict assumes, with the location's UTC offset (`now` as the time of the request). Null when not given."
+          },
+          "snowfall_since_shoveled_cm": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "description": "Snowfall from the hour of `shoveled_at` to now. Null without `shoveled_at`."
+          },
           "reason": { "type": "string", "description": "One to three sentences: the plan, and why it beats the main alternative." }
         },
         "example": {
@@ -271,6 +296,8 @@
           "confidence": 0.92,
           "current_snow_cm": 0.0,
           "new_snow_next_24h_cm": 6.0,
+          "shoveled_at": null,
+          "snowfall_since_shoveled_cm": null,
           "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
         }
       },
@@ -309,14 +336,19 @@
       "Forecast": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["latitude", "longitude", "generated_at", "hourly_projection"],
+        "required": ["latitude", "longitude", "generated_at", "shoveled_at", "hourly_projection"],
         "properties": {
           "latitude": { "type": "number" },
           "longitude": { "type": "number" },
           "generated_at": { "type": "string", "format": "date-time" },
+          "shoveled_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The `shoveled_at` the projection assumes, as in the verdict. Null when not given."
+          },
           "hourly_projection": {
             "type": "array",
-            "description": "Every forecast hour after now, in order, if nobody shovels.",
+            "description": "Every forecast hour after now, in order, if nobody shovels (after `shoveled_at`, if given).",
             "items": { "$ref": "#/components/schemas/ProjectedHour" }
           }
         }
@@ -367,6 +399,7 @@
             "type": "string",
             "enum": [
               "invalid_coordinates",
+              "invalid_shoveled_at",
               "rate_limited",
               "upstream_unavailable",
               "upstream_invalid",

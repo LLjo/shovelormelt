@@ -178,7 +178,9 @@ pub fn violations(v: &Verdict, now: DateTime<Utc>) -> Vec<String> {
     for n in ns {
         let ok = n.ends_with(".snow_condition_now")
             || n.ends_with(".melt_by")
-            || n.ends_with(".condition");
+            || n.ends_with(".condition")
+            || n.ends_with(".shoveled_at")
+            || n.ends_with(".snowfall_since_shoveled_cm");
         if !ok {
             bad.push(format!("null (NaN?) at {n}"));
         }
