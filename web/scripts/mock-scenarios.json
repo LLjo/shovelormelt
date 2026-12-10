@@ -3686,13 +3686,13 @@
               ]
             },
             {
-              "expected_effort": 16.37,
+              "expected_effort": 10.93,
               "plan": [
                 {
-                  "at": "2026-12-11T12:00:00+01:00",
+                  "at": "2026-12-11T13:00:00+01:00",
                   "condition": "slush",
-                  "depth_cm": 1.2,
-                  "expected_effort": 16.37,
+                  "depth_cm": 0.62,
+                  "expected_effort": 10.93,
                   "snow_stops": false
                 }
               ]
@@ -3727,13 +3727,13 @@
             ]
           },
           {
-            "expected_effort": 16.37,
+            "expected_effort": 10.93,
             "plan": [
               {
-                "at": "2026-12-11T12:00:00+01:00",
+                "at": "2026-12-11T13:00:00+01:00",
                 "condition": "slush",
-                "depth_cm": 1.2,
-                "expected_effort": 16.37,
+                "depth_cm": 0.62,
+                "expected_effort": 10.93,
                 "snow_stops": false
               }
             ]

@@ -24,7 +24,7 @@ use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 
 use crate::snowpack::{Condition, MeltDrivers, Pack};
 use crate::weather::{Forecast, Hour};
-use effort::{any_snow, clear_effort, load, something_to_clear};
+use effort::{clear_effort, load, something_to_clear};
 use ensemble::weights;
 use inputs::{deadlines, local_start, Inputs};
 use left_alone::LeftAlone;
@@ -182,7 +182,8 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
                     .map(|(p, w)| w * p.depth_cm())
                     .sum::<f64>()
                     .max(MIN_PASS_DEPTH_CM),
-                condition: pass_condition(pack, packs),
+                // Every pass goes where the forecast as is has snow, ice or slush.
+                condition: pack.condition().unwrap_or(Condition::Powder),
                 snow_stops: snow_stops(k),
             })
             .collect();
@@ -298,33 +299,6 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         reason,
         hourly_projection,
     }
-}
-
-/// What the snow is like at a pass: as the forecast as is has it, or, where that has almost
-/// nothing to clear, as the likeliest versions of the forecast that do have it (the harder on
-/// a tie). The plan follows the ensemble, so a pass can go where only the colder versions
-/// have snow.
-fn pass_condition(as_is: &Pack, members: &[Pack]) -> Condition {
-    if any_snow(as_is) {
-        if let Some(c) = as_is.condition() {
-            return c;
-        }
-    }
-    let mut votes = [0.0; Condition::ALL.len()];
-    for (c, w) in members
-        .iter()
-        .zip(weights())
-        .filter(|(p, _)| any_snow(p))
-        .filter_map(|(p, w)| Some((p.condition()?, w)))
-    {
-        votes[c as usize] += w;
-    }
-    Condition::ALL
-        .into_iter()
-        .filter(|&c| votes[c as usize] > 0.0)
-        .max_by(|&a, &b| votes[a as usize].total_cmp(&votes[b as usize]))
-        .or(as_is.condition())
-        .unwrap_or(Condition::Powder)
 }
 
 fn max_temperature(hours: &[&Hour]) -> f64 {

@@ -88,12 +88,18 @@ fn melt_labels_are_monotone_in_snow_and_temperature() {
         }
     }
     eprintln!("melt monotonicity failures: {fails:#?}");
+    // Temperature must never fail, but for one case that is right since #12, where light snow
+    // is left and ice counts up to three times its weight. Seed 30264 has 2 cm of powder on
+    // Saturday morning. At +2 °C the afternoon is -1.2 °C: it stays powder, too little to
+    // clear, and is left. At +4 °C the afternoon is +0.8 °C: it turns to slush and refreezes
+    // that evening into 2 mm of ice, as much to clear as 6 cm of powder, and gets a pass.
     // The snow direction is a cost-model boundary (a thin icy pack that is shovelled at x0.5
-    // and left at x0.7): allow a rare one. Temperature, since #12, too: light snow is left
-    // alone now, and a warmer spell can wet it and let it refreeze into ice worth clearing
-    // (seed 30264: +2 °C skips, +4 °C turns Saturday's 2 cm of powder into ice).
+    // and left at x0.7): allow a rare one.
     let (temp, snow): (Vec<_>, Vec<_>) = fails.iter().partition(|f| f.contains(" dT "));
-    assert!(temp.len() <= 2, "{temp:#?}");
+    assert!(
+        temp.iter().all(|f| f.starts_with("seed 30264 dT 2 ")),
+        "{temp:#?}"
+    );
     assert!(snow.len() <= 3, "{snow:#?}");
 }
 

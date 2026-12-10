@@ -1,6 +1,7 @@
 //! Leaving the snow is always a plan, and wins when clearing it saves too little; light snow
-//! is not worth a pass; a pass while snow is still falling has to save enough; rejected plans
-//! with the chosen plan's effort are not shown (#12).
+//! is not worth a pass; a pass while snow is still falling has to save enough, and flurries
+//! are not worth waiting for; no pass goes where the forecast as is shows nothing; rejected
+//! plans with the chosen plan's effort are not shown (#12).
 
 use chrono::{Duration, FixedOffset, NaiveDateTime, TimeZone};
 
@@ -159,4 +160,44 @@ fn no_alternative_takes_the_plans_effort() {
             assert!(a.plan != o.best.plan, "seed {seed}");
         }
     }
+}
+
+#[test]
+fn flurries_do_not_hold_off_a_pass() {
+    // Snow on the ground in a freeze, and a flurry of 0.05 cm every 3 hours until Saturday
+    // 00:00: half a centimetre in all, nothing to wait for.
+    for depth in [8.0, 15.0] {
+        let f = fixture(
+            move |_| Some(depth),
+            |rel, _| match rel {
+                1..=30 if rel % 3 == 0 => snow(-5.0, 0.05),
+                _ => dry(-5.0),
+            },
+        );
+        let v = assess(&f, now());
+        assert_well_formed(&v);
+        let at = format!("{depth} cm: {:?}: {}", v.verdict, v.reason);
+        assert_eq!(v.plan.len(), 1, "{at}");
+        assert!(v.plan[0].at.naive_local() < local(11, 12), "{at}");
+        assert!(!v.reason.contains("snow"), "{at}");
+    }
+}
+
+#[test]
+fn no_pass_where_the_forecast_shows_nothing() {
+    // Rain at +1.5 °C on bare ground tonight, then a hard freeze. As forecast it runs off; a
+    // degree or two colder, it would be snow, then ice. A pass would be for those versions
+    // alone.
+    let f = fixture(
+        |_| Some(0.0),
+        |rel, _| match rel {
+            4..=12 => rain(1.5, 1.0),
+            r if r > 12 => dry(-6.0),
+            _ => dry(1.5),
+        },
+    );
+    let v = assess(&f, now());
+    assert_well_formed(&v);
+    assert!(v.plan.is_empty(), "{:?}: {}", v.plan, v.reason);
+    assert_eq!(v.verdict, VerdictKind::NoSnow, "{}", v.reason);
 }

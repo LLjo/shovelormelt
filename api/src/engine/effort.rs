@@ -59,9 +59,12 @@ pub const DEADLINE_PENALTY_MIN: f64 = 120.0;
 /// times, by the square root of its refrozen share as in [`hardness`]. Settling leaves it as
 /// it is, and more snow only adds to it.
 pub fn load(pack: &Pack) -> f64 {
+    load_of(pack.layers().iter().copied())
+}
+
+fn load_of(layers: impl Iterator<Item = Layer>) -> f64 {
     let ice = CLEAR_FROZEN_KG_M2 / CLEAR_ICE_KG_M2 - 1.0;
-    pack.layers()
-        .iter()
+    layers
         .map(|l| l.frozen_kg_m2 * (1.0 + ice * l.refrozen_fraction().sqrt()))
         .sum()
 }
@@ -97,6 +100,19 @@ pub fn something_to_clear(pack: &Pack) -> bool {
 /// Whether there is more than a trace of snow or ice: a [`load`] of [`TRACE_KG_M2`] or more.
 pub fn any_snow(pack: &Pack) -> bool {
     load(pack) >= TRACE_KG_M2
+}
+
+/// Whether there is more than a trace of snow or ice, its water counted as the ice it turns
+/// into when it freezes: slush that is about to freeze is there to clear, even when its snow
+/// alone is a trace.
+pub fn any_snow_or_slush(pack: &Pack) -> bool {
+    let frozen = pack.layers().iter().map(|l| Layer {
+        frozen_kg_m2: l.frozen_kg_m2 + l.liquid_kg_m2,
+        refrozen_kg_m2: l.refrozen_kg_m2 + l.liquid_kg_m2,
+        liquid_kg_m2: 0.0,
+        ..*l
+    });
+    load_of(frozen) >= TRACE_KG_M2
 }
 
 /// The work of moving `pack`, without the overhead of a pass.
@@ -271,6 +287,14 @@ mod tests {
         });
         assert_eq!(load(&wet), 3.0);
         assert!(load(&crust) > 4.0, "{}", load(&crust));
+        // Slush counts its water as the ice it can turn into, so a trace of snow in 1 kg/m² of
+        // water is there to clear.
+        let slush = Pack::of(Layer {
+            liquid_kg_m2: 1.0,
+            ..Layer::new_snow(0.3, 0.0)
+        });
+        assert!(!any_snow(&slush) && any_snow_or_slush(&slush));
+        assert!(!any_snow_or_slush(&powder(0.8)) && !any_snow_or_slush(&Pack::EMPTY));
     }
 
     #[test]

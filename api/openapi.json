@@ -290,7 +290,7 @@
       },
       "PlannedPass": {
         "type": "object",
-        "description": "One shovel pass, described over the 13 versions of the forecast the plan was priced on. A pass can go where only the colder versions have snow. `condition` is the forecast's as is, unless that has almost nothing to clear at the pass; then it is the likeliest one among the versions that do.",
+        "description": "One shovel pass, described over the 13 versions of the forecast the plan was priced on. A pass goes only where the forecast as is has snow, ice or slush, and `condition` is the forecast's as is.",
         "additionalProperties": false,
         "required": ["at", "expected_effort", "depth_cm", "condition", "snow_stops"],
         "properties": {

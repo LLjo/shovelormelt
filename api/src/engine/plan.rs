@@ -11,11 +11,13 @@
 //! cost, each version weighted by how likely it is: a plan that is cheap in most futures beats
 //! one that is cheapest in only one.
 //!
-//! Which plans compete does not depend on how much snow falls: every plan on the grid, and
-//! doing nothing. Each plan's cost only grows with the snow, so the cheapest one's does too.
-//! The plan chosen is the cheapest, unless a simpler one costs about the same (leaving it,
-//! [`LEAVE_WITHIN`], or fewer passes, [`FEWER_WITHIN`]), or the cheapest shovels while snow is
-//! still falling and saves too little over waiting for it to stop ([`SNOWING_SAVING`]).
+//! The cheapest plan of all is over every plan on the grid, and doing nothing, however much
+//! snow falls. Each plan's cost only grows with the snow, so the cheapest one's does too.
+//! The plan chosen passes only where the forecast as is has more than a trace of snow, ice
+//! or slush: it is the cheapest of those, unless a simpler one costs about the same (leaving it, [`LEAVE_WITHIN`],
+//! or fewer passes, [`FEWER_WITHIN`]), or the cheapest shovels while snow is still falling and
+//! saves too little over waiting for it to stop ([`SNOWING_SAVING`]), or waiting until
+//! flurries stop too costs about the same ([`LATER_WITHIN`]).
 
 mod segments;
 
@@ -23,6 +25,7 @@ use crate::snowpack::{HourWeather, Pack};
 
 use super::effort::without_snowfall;
 use super::ensemble::{perturb, weights, MEMBERS};
+use super::TRACE_KG_M2;
 use segments::Tables;
 
 /// Most passes in a plan. More than two is already rare: the overhead of a pass rules it out
@@ -42,6 +45,8 @@ pub const FEWER_WITHIN: f64 = 0.05;
 /// what the best plan that waits for the snow to stop costs, or a pass's overhead, whichever
 /// is less: a few minutes off a long storm count, a few seconds off a dusting do not.
 pub const SNOWING_SAVING: f64 = 0.2;
+/// A plan that waits until flurries stop too is chosen when it costs at most this share more.
+pub const LATER_WITHIN: f64 = 0.05;
 /// Efforts this close, as a share of the larger, are about the same. A rejected plan whose
 /// effort is this close to the chosen one's is not shown.
 pub const SAME_EFFORT: f64 = 0.1;
@@ -166,30 +171,53 @@ pub fn search(
     Outcome {
         contrast,
         alternatives,
-        least_cost: mean.cheapest_where(MAX_PASSES, |_| true).1,
+        least_cost: mean.least().1,
         best,
         agreement,
     }
 }
 
-/// Per state, whether snow is still falling and stops later in the window: whether the
-/// forecast as is has snowfall in the [`SNOW_STOP_HOURS`] after it (the tail included), and a
-/// later state without. Snow that goes on past the window has no stop to wait for.
-pub fn snowing(weather: &[HourWeather], tail: &[HourWeather]) -> Vec<bool> {
-    let falls: Vec<bool> = weather
+/// What is still to fall after a state, in the forecast as is, of snow that stops later in
+/// the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StillFalling {
+    /// Nothing: the next [`SNOW_STOP_HOURS`] are dry, or the snow goes on past the window and
+    /// has no stop to wait for.
+    Nothing,
+    /// Less than a trace ([`TRACE_KG_M2`]) until it stops: flurries, worth waiting for only
+    /// when that costs about the same ([`LATER_WITHIN`]).
+    Flurries,
+    /// A trace or more until it stops: a pass now pays for clearing what falls after it.
+    Snow,
+}
+
+/// Per state, what is still to fall. Snow is falling at a state when the forecast as is has
+/// snowfall in the [`SNOW_STOP_HOURS`] after it (the tail included), and it stops at the
+/// first later state where it is not.
+pub fn snowing(weather: &[HourWeather], tail: &[HourWeather]) -> Vec<StillFalling> {
+    let falls: Vec<f64> = weather
         .iter()
         .chain(tail)
-        .map(|w| w.snowfall_kg_m2 > 0.0)
+        .map(|w| w.snowfall_kg_m2.max(0.0))
         .collect();
-    let falling: Vec<bool> = (0..=weather.len())
-        .map(|k| falls[k..(k + SNOW_STOP_HOURS).min(falls.len())].contains(&true))
-        .collect();
-    let stopped = falling.iter().rposition(|&f| !f);
-    falling
-        .iter()
-        .enumerate()
-        .map(|(k, &f)| f && stopped.is_some_and(|s| s > k))
-        .collect()
+    let falling = |k: usize| {
+        falls[k..(k + SNOW_STOP_HOURS).min(falls.len())]
+            .iter()
+            .any(|&s| s > 0.0)
+    };
+    let mut still = vec![StillFalling::Nothing; weather.len() + 1];
+    let mut start = 0;
+    for stop in (0..=weather.len()).filter(|&k| !falling(k)) {
+        for k in start..stop {
+            still[k] = if falls[k..stop].iter().sum::<f64>() >= TRACE_KG_M2 {
+                StillFalling::Snow
+            } else {
+                StillFalling::Flurries
+            };
+        }
+        start = stop + 1;
+    }
+    still
 }
 
 /// The segment tables averaged over the ensemble, each member weighted by how likely it is,
@@ -200,7 +228,7 @@ fn ensemble(
     weather: &[HourWeather],
     tail: &[HourWeather],
     deadlines: &[bool],
-    snowing: &[bool],
+    snowing: &[StillFalling],
 ) -> (Tables, Vec<Plan>) {
     let n = weather.len() + 1;
     assert_eq!(deadlines.len(), n, "one deadline flag per state");

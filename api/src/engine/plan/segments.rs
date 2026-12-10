@@ -4,15 +4,19 @@
 use crate::snowpack::{HourWeather, Pack};
 
 use super::super::effort::{
-    any_snow, left_over, need, nuisance, pass_effort, LeftOver, DEADLINE_PENALTY_MIN,
+    any_snow_or_slush, left_over, need, nuisance, pass_effort, LeftOver, DEADLINE_PENALTY_MIN,
     PASS_OVERHEAD_MIN,
 };
-use super::{Plan, Scored, FEWER_WITHIN, LEAVE_WITHIN, MAX_PASSES, SNOWING_SAVING};
+use super::{
+    Plan, Scored, StillFalling, FEWER_WITHIN, LATER_WITHIN, LEAVE_WITHIN, MAX_PASSES,
+    SNOWING_SAVING,
+};
 
 /// Segment costs for one forecast, or their mean over the ensemble. `n` states: 0..n.
 /// `init_*` start from the current pack at state 0; `fresh_*[s * n + e]` start from bare
 /// ground at state `s`. `*_pass[e]`: snow lying until `e`, then a pass at `e`. `*_stay`: no
-/// more passes. `*_ok[e]`: there is more than a trace at `e`; only alternatives look at it.
+/// more passes. `*_ok[e]`: there is more than a trace of snow, ice or slush at `e`
+/// ([`any_snow_or_slush`]); the plan chosen and the alternatives pass only there.
 /// `leaves_no_pass`: left alone, the snow needs no pass when the forecast ends. The mean over
 /// the ensemble takes `*_ok` and `leaves_no_pass` from the forecast as is.
 #[derive(Debug, Clone)]
@@ -101,23 +105,37 @@ impl Tables {
         self.init_left += weight * other.init_left;
     }
 
-    /// The plan to go with, for `snowing` states (see [`super::snowing`]). A plan that passes
-    /// while snow is still falling competes only when it saves enough over the cheapest plan
-    /// that does not ([`SNOWING_SAVING`]). Of the plans that compete, the cheapest, unless
+    /// The plan to go with, by what is still to fall after each state (see [`super::snowing`]).
+    /// Its passes go where the forecast as is has snow, ice or slush (`*_ok`): a pass where it
+    /// shows nothing would be for the colder versions alone. A plan that passes while snow is
+    /// still falling competes only when it saves enough over the cheapest plan that does not
+    /// ([`SNOWING_SAVING`]), and gives way to one that waits until flurries stop too when that
+    /// costs at most [`LATER_WITHIN`] more. Of the plans that compete, the cheapest, unless
     /// leaving the snow costs at most [`LEAVE_WITHIN`] more and puts no pass off until after
     /// the forecast (`leaves_no_pass`), or fewer passes cost at most [`FEWER_WITHIN`] more
     /// (the fewest that do).
-    pub(super) fn choose(&self, snowing: &[bool]) -> (Plan, f64) {
-        let waits = |k: usize| !snowing[k];
-        let waiting = self.cheapest_where(MAX_PASSES, waits).1;
+    pub(super) fn choose(&self, falling: &[StillFalling]) -> (Plan, f64) {
+        let waits = |k: usize| falling[k] != StillFalling::Snow;
+        let stopped = |k: usize| falling[k] == StillFalling::Nothing;
+        let waiting = self.on_snow(MAX_PASSES, waits).1;
         let enough = (SNOWING_SAVING * waiting).min(PASS_OVERHEAD_MIN);
         // The cheapest plan that competes, of at most `passes` passes.
         let best = |passes: usize| {
-            let any = self.cheapest_where(passes, |_| true);
-            if any.0.hours().iter().all(|&k| waits(k)) || any.1 <= waiting - enough {
-                any
+            let any = self.on_snow(passes, |_| true);
+            let (plan, cost) =
+                if any.0.hours().iter().all(|&k| waits(k)) || any.1 <= waiting - enough {
+                    any
+                } else {
+                    self.on_snow(passes, waits)
+                };
+            if plan.hours().iter().all(|&k| stopped(k)) {
+                return (plan, cost);
+            }
+            let later = self.on_snow(passes, stopped);
+            if later.1 <= (1.0 + LATER_WITHIN) * cost {
+                later
             } else {
-                self.cheapest_where(passes, waits)
+                (plan, cost)
             }
         };
         let (plan, cost) = best(MAX_PASSES);
@@ -130,14 +148,16 @@ impl Tables {
             .unwrap_or((plan, cost))
     }
 
-    /// The cheapest plan of at most `max_passes` passes, each where `at`, doing nothing
-    /// included.
-    pub(super) fn cheapest_where(
-        &self,
-        max_passes: usize,
-        at: impl Fn(usize) -> bool,
-    ) -> (Plan, f64) {
-        self.cheapest(max_passes, true, false, at, |_| true)
+    /// The cheapest plan of all, on the whole grid, doing nothing included.
+    pub(super) fn least(&self) -> (Plan, f64) {
+        self.cheapest(MAX_PASSES, true, false, |_| true, |_| true)
+            .expect("doing nothing is always a plan")
+    }
+
+    /// The cheapest plan of at most `max_passes` passes, each where `*_ok` and `at`, doing
+    /// nothing included.
+    fn on_snow(&self, max_passes: usize, at: impl Fn(usize) -> bool) -> (Plan, f64) {
+        self.cheapest(max_passes, true, true, at, |_| true)
             .expect("doing nothing is always a plan")
     }
 
@@ -272,7 +292,7 @@ impl Row<'_> {
                 let effort = pass_effort(&pack);
                 self.pass[e] = lying + effort;
                 self.effort[e] = effort;
-                self.ok[e] = any_snow(&pack);
+                self.ok[e] = any_snow_or_slush(&pack);
             }
             // A pass at a deadline is in time; snow still there after it is not.
             if run.deadlines[e] {

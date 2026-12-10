@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::thread;
 use std::time::{Duration as Elapsed, Instant};
 
-use super::super::effort::PASS_OVERHEAD_MIN;
+use super::super::effort::{any_snow_or_slush, PASS_OVERHEAD_MIN};
 use super::super::scenarios::*;
 use super::super::*;
 
@@ -199,8 +199,18 @@ fn the_search_finds_the_cheapest_plan_and_chooses_within_its_rules() {
                 "seed {seed}: {own} != {}",
                 b.cost
             );
-            let waits = |p: &plan::Plan| p.hours().iter().all(|&h| !snowing[h]);
-            let within = 1.0 + plan::LEAVE_WITHIN.max(plan::FEWER_WITHIN);
+            let waits = |p: &plan::Plan| {
+                (p.hours().iter()).all(|&h| snowing[h] != plan::StillFalling::Snow)
+            };
+            // The plan chosen passes only where the forecast as is has more than a trace of
+            // snow, ice or slush.
+            let on_snow = |p: &plan::Plan| {
+                let (before, _) = plan::replay(&i.init, &i.weather[..i.window], p);
+                before.iter().all(any_snow_or_slush)
+            };
+            assert!(on_snow(&b.plan), "seed {seed}: {:?}", b.plan.hours());
+            let within =
+                (1.0 + plan::LEAVE_WITHIN.max(plan::FEWER_WITHIN)) * (1.0 + plan::LATER_WITHIN);
             for (p, c) in plans.iter().zip(costs) {
                 let at = || {
                     format!(
@@ -211,9 +221,9 @@ fn the_search_finds_the_cheapest_plan_and_chooses_within_its_rules() {
                     )
                 };
                 assert!(o.least_cost <= c + 1e-9, "{}", at());
-                // The choice costs about as much as a plan that waits for the snow to stop, or
-                // less; if it shovels while snow falls, it saves enough over that plan.
-                if waits(p) {
+                // The choice costs about as much as a plan on snow that waits for the snow to
+                // stop, or less; if it shovels while snow falls, it saves enough over that plan.
+                if waits(p) && on_snow(p) {
                     assert!(b.cost <= within * c + 1e-9, "{}", at());
                     let enough = (plan::SNOWING_SAVING * c).min(PASS_OVERHEAD_MIN);
                     if !waits(&b.plan) {
