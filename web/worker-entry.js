@@ -1,3 +1,4 @@
+// @ts-nocheck: imports the build output (.deploy/), which only exists after stage-deploy.
 // Front door for the SvelteKit Worker: sends plain-HTTP requests to https, then hands over to the
 // adapter's Worker. Static assets would otherwise be served over http without the Worker seeing them.
 import app from './.deploy/bundle/index.js';
