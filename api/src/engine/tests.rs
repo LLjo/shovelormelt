@@ -48,8 +48,21 @@ fn wet_snow_then_a_freeze_is_shovelled_before_it_freezes() {
     let [pass] = v.plan.as_slice() else {
         panic!("one pass: {:?}", v.plan)
     };
-    // The snow stops at 22:00 and the freeze starts at midnight.
-    assert_eq!(pass.at, at(10, 22));
+    // The snow stops at 22:00 and the freeze starts at midnight. Shovelling at 22:00 and at
+    // 23:00 cost the same to within 8 seconds, so this asks for what matters, not the hour:
+    // the snow is cleared once it stops and while it is still wet, before the pack refreezes.
+    let refrozen = v
+        .hourly_projection
+        .iter()
+        .find(|p| p.condition >= Some(Condition::Crust))
+        .expect("it freezes");
+    assert!(
+        pass.at >= at(10, 22) && pass.at <= refrozen.time,
+        "{} (crust from {})",
+        pass.at,
+        refrozen.time
+    );
+    assert!(v.reason.contains("before it freezes"), "{}", v.reason);
     assert_eq!(pass.condition, Condition::Wet);
     // Waiting costs more: the projection turns to crust.
     let frozen = v
@@ -318,9 +331,16 @@ fn settling_is_never_melting() {
 
 #[test]
 fn verdict_serializes_for_the_api() {
-    let json = serde_json::to_value(assess(&wet_then_freeze(), now())).unwrap();
+    let v = assess(&wet_then_freeze(), now());
+    let json = serde_json::to_value(&v).unwrap();
     assert_eq!(json["verdict"], "shovel_later");
-    assert_eq!(json["plan"][0]["at"], "2026-12-10T22:00:00+01:00");
+    // RFC 3339, with the location's offset.
+    let at = json["plan"][0]["at"].as_str().unwrap();
+    assert_eq!(at, v.plan[0].at.to_rfc3339());
+    assert!(
+        at.starts_with("2026-12-10T2") && at.ends_with(":00:00+01:00"),
+        "{at}"
+    );
     assert_eq!(json["plan"][0]["condition"], "wet");
     assert!(json["plan"][0]["expected_effort"].is_number());
     assert_eq!(json["snow_condition_now"], serde_json::Value::Null);

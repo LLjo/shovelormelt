@@ -104,6 +104,34 @@ fn rain_on_snow_makes_slush_that_freezes_to_ice() {
 }
 
 #[test]
+fn water_pools_on_a_glaze_as_on_the_pavement() {
+    // A glaze has no pores, and a sliver of snow too few to hold the pool: the water ponds
+    // in the snow above them instead of running off.
+    let rain = HourWeather {
+        rain_mm: 2.0,
+        ..weather(1.0)
+    };
+    let water = |bottom: Option<Layer>| {
+        let mut p = Pack::EMPTY;
+        if let Some(b) = bottom {
+            p.push(b);
+        }
+        p.push(Layer::old_snow(5.0));
+        run(&mut p, rain, 3);
+        p.swe_kg_m2() - p.frozen_kg_m2()
+    };
+    let on_pavement = water(None);
+    assert!(on_pavement > POND_KG_M2, "{on_pavement}");
+    for bottom in [Layer::glaze(1.0), Layer::old_snow(0.01)] {
+        let held = water(Some(bottom));
+        assert!(
+            (held - on_pavement).abs() < 0.1,
+            "{bottom:?}: {held} vs {on_pavement}"
+        );
+    }
+}
+
+#[test]
 fn freezing_rain_glazes_bare_ground() {
     let mut p = Pack::EMPTY;
     let freezing_rain = HourWeather {

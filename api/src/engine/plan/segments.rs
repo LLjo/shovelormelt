@@ -4,15 +4,14 @@
 use crate::snowpack::{HourWeather, Pack};
 
 use super::super::effort::{
-    left_over, nuisance, pass_effort, pass_possible, worth_clearing, LeftOver, DEADLINE_PENALTY_MIN,
+    left_over, need, nuisance, pass_effort, something_to_clear, LeftOver, DEADLINE_PENALTY_MIN,
 };
 use super::{Plan, Scored};
 
 /// Segment costs for one forecast, or their mean over the ensemble. `n` states: 0..n.
 /// `init_*` start from the current pack at state 0; `fresh_*[s * n + e]` start from bare
 /// ground at state `s`. `*_pass[e]`: snow lying until `e`, then a pass at `e`. `*_stay`: no
-/// more passes. `*_ok[e]`: there is enough snow or ice at `e` to plan a pass on. `init_gone`: with no
-/// passes at all, the snow is gone by the end of the forecast.
+/// more passes. `*_ok[e]`: there is something to clear at `e`; only alternatives look at it.
 #[derive(Debug, Clone)]
 pub(super) struct Tables {
     pub(super) n: usize,
@@ -21,7 +20,6 @@ pub(super) struct Tables {
     pub(super) init_ok: Vec<bool>,
     pub(super) init_stay: f64,
     pub(super) init_left: f64,
-    pub(super) init_gone: bool,
     pub(super) fresh_pass: Vec<f64>,
     pub(super) fresh_effort: Vec<f64>,
     pub(super) fresh_ok: Vec<bool>,
@@ -38,7 +36,6 @@ impl Tables {
             init_ok: vec![false; n],
             init_stay: 0.0,
             init_left: 0.0,
-            init_gone: true,
             fresh_pass: vec![0.0; n * n],
             fresh_effort: vec![0.0; n * n],
             fresh_ok: vec![false; n * n],
@@ -62,9 +59,15 @@ impl Tables {
             effort: &mut self.init_effort,
             ok: &mut self.init_ok,
         };
+        let run = Run {
+            weather,
+            tail,
+            deadlines,
+            bare: left_over(&Pack::EMPTY, tail),
+        };
         let left;
-        (self.init_stay, left) = init_row.fill(*init, 0, true, weather, tail, deadlines);
-        (self.init_left, self.init_gone) = (left.effort, left.gone);
+        (self.init_stay, left) = init_row.fill(*init, 0, true, &run);
+        self.init_left = left.effort;
         for s in 0..n {
             let r = s * n..(s + 1) * n;
             let mut row = Row {
@@ -73,12 +76,12 @@ impl Tables {
                 ok: &mut self.fresh_ok[r],
             };
             let left;
-            (self.fresh_stay[s], left) = row.fill(Pack::EMPTY, s, false, weather, tail, deadlines);
+            (self.fresh_stay[s], left) = row.fill(Pack::EMPTY, s, false, &run);
             self.fresh_left[s] = left.effort;
         }
     }
 
-    /// Adds `other`'s costs and efforts to these, `ok` and `init_gone` aside.
+    /// Adds `other`'s costs and efforts to these, `ok` aside.
     pub(super) fn add(&mut self, other: &Tables) {
         let add = |a: &mut [f64], b: &[f64]| a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
         add(&mut self.init_pass, &other.init_pass);
@@ -106,13 +109,31 @@ impl Tables {
         self.init_left *= f;
     }
 
+    /// The cheapest of every plan of up to `max_passes` passes on the grid, and of doing
+    /// nothing with `allow_none`.
+    pub(super) fn best(&self, max_passes: usize, allow_none: bool) -> (Plan, f64) {
+        self.cheapest(max_passes, allow_none, false, |_| true)
+            .expect("a plan of one pass or more always exists")
+    }
+
+    /// The cheapest plan that shovels, with at most `max_passes` passes, each where `*_ok`
+    /// has something to clear, the first one satisfying `first`. For alternatives.
+    pub(super) fn shovelling(
+        &self,
+        max_passes: usize,
+        first: impl Fn(usize) -> bool,
+    ) -> Option<(Plan, f64)> {
+        self.cheapest(max_passes, false, true, first)
+    }
+
     /// The cheapest plan of at most `max_passes` passes whose first pass satisfies `first`,
     /// by dynamic programming over the segments; with `allow_none`, doing nothing competes
-    /// too. Passes only go where `*_ok` allows one. Ties go to fewer, earlier passes.
-    pub(super) fn cheapest(
+    /// too, and with `gated`, passes only go where `*_ok`. Ties go to fewer, earlier passes.
+    fn cheapest(
         &self,
         max_passes: usize,
         allow_none: bool,
+        gated: bool,
         first: impl Fn(usize) -> bool,
     ) -> Option<(Plan, f64)> {
         let n = self.n;
@@ -128,7 +149,7 @@ impl Tables {
             let row = (0..n)
                 .map(|s| {
                     let mut best = (self.fresh_stay[s], None);
-                    for e in (s + 1..n).filter(|&e| self.fresh_ok[s * n + e]) {
+                    for e in (s + 1..n).filter(|&e| !gated || self.fresh_ok[s * n + e]) {
                         let cost = self.fresh_pass[s * n + e] + on[k - 1][e].0;
                         if cost < best.0 {
                             best = (cost, Some(e));
@@ -140,7 +161,7 @@ impl Tables {
             on.push(row);
         }
         let mut best = none;
-        for a in (0..n).filter(|&a| self.init_ok[a] && first(a)) {
+        for a in (0..n).filter(|&a| (!gated || self.init_ok[a]) && first(a)) {
             let cost = self.init_pass[a] + on[max_passes - 1][a].0;
             if best.is_none_or(|(_, c)| cost < c) {
                 let mut hours = vec![a];
@@ -154,6 +175,22 @@ impl Tables {
             }
         }
         best
+    }
+
+    /// What `plan` costs: the sum of its segments.
+    #[cfg(test)]
+    pub(super) fn cost(&self, plan: &Plan) -> f64 {
+        let n = self.n;
+        let Some((&first, _)) = plan.hours().split_first() else {
+            return self.init_stay;
+        };
+        let between: f64 = plan
+            .hours()
+            .windows(2)
+            .map(|w| self.fresh_pass[w[0] * n + w[1]])
+            .sum();
+        let last = plan.hours()[plan.hours().len() - 1];
+        self.init_pass[first] + between + self.fresh_stay[last]
     }
 
     pub(super) fn score(&self, plan: Plan, cost: f64) -> Scored {
@@ -177,6 +214,15 @@ impl Tables {
     }
 }
 
+/// The forecast every row is simulated in.
+struct Run<'a> {
+    weather: &'a [HourWeather],
+    tail: &'a [HourWeather],
+    deadlines: &'a [bool],
+    /// What bare ground at the end of the window costs: the same for every row that ends so.
+    bare: LeftOver,
+}
+
 /// One row of [`Tables`]: segments starting at one state.
 struct Row<'a> {
     pass: &'a mut [f64],
@@ -187,34 +233,31 @@ struct Row<'a> {
 impl Row<'_> {
     /// Simulates from `pack` at state `s` to the end. A pass at `s` itself is only possible
     /// when `own_start`. Returns the cost of never passing, and what is left at the end.
-    fn fill(
-        &mut self,
-        mut pack: Pack,
-        s: usize,
-        own_start: bool,
-        weather: &[HourWeather],
-        tail: &[HourWeather],
-        deadlines: &[bool],
-    ) -> (f64, LeftOver) {
+    fn fill(&mut self, mut pack: Pack, s: usize, own_start: bool, run: &Run) -> (f64, LeftOver) {
         // Nuisance and missed deadlines so far.
         let mut lying = 0.0;
-        for e in s..=weather.len() {
+        for e in s..=run.weather.len() {
             if e > s {
-                pack.step(&weather[e - 1]);
+                pack.step(&run.weather[e - 1]);
                 lying += nuisance(&pack);
             }
             if e > s || own_start {
                 let effort = pass_effort(&pack);
                 self.pass[e] = lying + effort;
                 self.effort[e] = effort;
-                self.ok[e] = pass_possible(&pack);
+                self.ok[e] = something_to_clear(&pack);
             }
             // A pass at a deadline is in time; snow still there after it is not.
-            if deadlines[e] && worth_clearing(&pack) {
-                lying += DEADLINE_PENALTY_MIN;
+            if run.deadlines[e] {
+                lying += DEADLINE_PENALTY_MIN * need(&pack);
             }
         }
-        let left = left_over(&pack, tail);
+        // An empty pack goes on the same, whatever it was before.
+        let left = if pack.is_empty() {
+            run.bare
+        } else {
+            left_over(&pack, run.tail)
+        };
         (lying + left.cost, left)
     }
 }

@@ -219,14 +219,8 @@ pub fn scaled_snowfall(f: &Forecast, k: f64) -> Forecast {
 /// temperature from -8 to +6 °C, over a random depth now. The same `seed` gives the same
 /// forecast.
 pub fn random_forecast(seed: u64) -> Forecast {
-    // A linear congruential generator: enough for test data, and no dependency.
-    let mut state = seed;
-    let mut next = move || {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (state >> 11) as f64 / (1u64 << 53) as f64
-    };
+    let mut rng = Lcg(seed);
+    let mut next = move || rng.uniform();
     let mut spells = Vec::new();
     let mut start = -42;
     while start < 60 {
@@ -260,6 +254,21 @@ pub fn random_forecast(seed: u64) -> Forecast {
             }
         },
     )
+}
+
+/// A linear congruential generator: enough for test data, and no dependency. The same seed
+/// gives the same numbers.
+pub struct Lcg(pub u64);
+
+impl Lcg {
+    /// The next number, from 0 up to 1.
+    pub fn uniform(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
 }
 
 /// `f` with every hour `dt` °C warmer (colder when negative).

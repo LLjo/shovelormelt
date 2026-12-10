@@ -251,31 +251,38 @@
           "generated_at": "2026-12-10T17:00:00Z",
           "verdict": "shovel_later",
           "plan": [
-            { "at": "2026-12-10T22:00:00+01:00", "expected_effort": 27.37, "depth_cm": 6.16, "condition": "wet", "snow_stops": true }
+            { "at": "2026-12-10T23:00:00+01:00", "expected_effort": 27.73, "depth_cm": 4.85, "condition": "wet", "snow_stops": false }
           ],
           "snow_condition_now": null,
           "alternatives": [
             {
-              "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 40.3, "depth_cm": 5.89, "condition": "crust", "snow_stops": false }],
-              "expected_effort": 40.3
+              "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 42.49, "depth_cm": 4.72, "condition": "crust", "snow_stops": false }],
+              "expected_effort": 42.49
             },
-            { "plan": [], "expected_effort": 38.97 }
+            {
+              "plan": [
+                { "at": "2026-12-10T19:00:00+01:00", "expected_effort": 17.89, "depth_cm": 1.27, "condition": "wet", "snow_stops": false },
+                { "at": "2026-12-10T23:00:00+01:00", "expected_effort": 24.15, "depth_cm": 3.64, "condition": "wet", "snow_stops": false }
+              ],
+              "expected_effort": 42.05
+            }
           ],
           "melt_by": null,
           "confidence": 0.92,
           "current_snow_cm": 0.0,
           "new_snow_next_24h_cm": 6.0,
-          "reason": "Shovel after 22:00, when the snow stops. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
+          "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
         }
       },
       "PlannedPass": {
         "type": "object",
+        "description": "One shovel pass, described over the 13 versions of the forecast the plan was priced on. A pass can go where only the colder versions have snow. `condition` is the forecast's as is, unless that has almost nothing to clear at the pass; then it is the most common one among the versions that do.",
         "additionalProperties": false,
         "required": ["at", "expected_effort", "depth_cm", "condition", "snow_stops"],
         "properties": {
           "at": { "type": "string", "format": "date-time", "description": "When to shovel, on the hour, with the location's UTC offset. The current hour means now." },
           "expected_effort": { "type": "number", "minimum": 0, "description": "Roughly minutes of work for a 50 m² driveway. Only comparisons between plans are meaningful." },
-          "depth_cm": { "type": "number", "minimum": 0, "description": "Snow depth to clear. Ice and wet snow can be worth clearing under 1 cm." },
+          "depth_cm": { "type": "number", "minimum": 0.1, "description": "Snow depth to clear: the mean over the versions of the forecast, and at least 0.1 cm. It can be more than `hourly_projection` shows, which is the forecast as is. Ice and wet snow can be worth clearing under 1 cm." },
           "condition": { "$ref": "#/components/schemas/SnowCondition" },
           "snow_stops": { "type": "boolean", "description": "It snows until this time and stays dry for at least 6 hours after it: shovel after the snow stops." }
         }

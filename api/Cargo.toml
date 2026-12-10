@@ -17,3 +17,8 @@ chrono = { version = "0.4", default-features = false, features = ["std", "serde"
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+# The engine's monotonicity tests simulate thousands of forecasts: about 7 times faster
+# optimised.
+[profile.test]
+opt-level = 1

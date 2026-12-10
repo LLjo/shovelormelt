@@ -4,6 +4,11 @@
 //! matter. A pass costs a fixed overhead plus the weight moved, each kilogram priced by how
 //! hard the snow is, and the whole load priced up when it is deep. Snow left lying costs a
 //! little every hour.
+//!
+//! What snow left lying costs grows with its weight without a jump: nothing up to
+//! [`NEED_FROM_KG_M2`], in full from [`CLEAR_FROZEN_KG_M2`], in proportion between ([`need`]).
+//! A plan's cost then never jumps as the snow on the ground crosses a line, so a little more
+//! snowfall can only make a plan a little dearer.
 
 use crate::snowpack::{HourWeather, Layer, Pack};
 
@@ -26,9 +31,9 @@ pub const ICE_EXTRA: f64 = 10.0;
 /// A pass costs (1 + depth / this) times more: deep snow is thrown, not pushed.
 pub const THROW_DEPTH_CM: f64 = 30.0;
 
-/// A pass can be planned on this much snow or ice, half of [`CLEAR_FROZEN_KG_M2`]: wet snow
-/// too thin to need clearing may still be worth clearing before it freezes into ice.
-pub const PASS_MIN_FROZEN_KG_M2: f64 = 0.5 * CLEAR_FROZEN_KG_M2;
+/// Snow and ice start to need clearing from this weight, half of [`CLEAR_FROZEN_KG_M2`]; see
+/// [`need`]. Alternatives only shovel this much or more.
+pub const NEED_FROM_KG_M2: f64 = 0.5 * CLEAR_FROZEN_KG_M2;
 
 /// Snow on the ground costs this much per hour once it is [`NUISANCE_FULL_CM`] deep...
 pub const NUISANCE_MIN_PER_H: f64 = 0.5;
@@ -56,19 +61,35 @@ pub fn hardness(layer: &Layer) -> f64 {
         + ICE_EXTRA * layer.refrozen_fraction().sqrt()
 }
 
-/// Whether a pass can be planned on `pack`: [`PASS_MIN_FROZEN_KG_M2`] or more.
-pub fn pass_possible(pack: &Pack) -> bool {
-    pack.frozen_kg_m2() >= PASS_MIN_FROZEN_KG_M2
+/// How much `pack` needs clearing, 0..=1, by the weight of its snow and ice: 0 up to
+/// [`NEED_FROM_KG_M2`], 1 from [`CLEAR_FROZEN_KG_M2`], linear in between.
+pub fn need(pack: &Pack) -> f64 {
+    ((pack.frozen_kg_m2() - NEED_FROM_KG_M2) / (CLEAR_FROZEN_KG_M2 - NEED_FROM_KG_M2))
+        .clamp(0.0, 1.0)
+}
+
+/// Whether there is something to clear: [`NEED_FROM_KG_M2`] or more.
+pub fn something_to_clear(pack: &Pack) -> bool {
+    pack.frozen_kg_m2() >= NEED_FROM_KG_M2
 }
 
 /// The work of moving `pack`, without the overhead of a pass.
 pub fn work(pack: &Pack) -> f64 {
-    let kg: f64 = pack
-        .layers()
-        .iter()
-        .map(|l| l.mass_kg_m2() * hardness(l))
-        .sum();
-    MIN_PER_KG_M2 * kg * (1.0 + pack.depth_cm() / THROW_DEPTH_CM)
+    work_of(pack.layers().iter().copied(), pack.depth_cm())
+}
+
+/// The work of moving the snow and ice of `pack`, its water drained.
+fn dry_work(pack: &Pack) -> f64 {
+    let dry = pack.layers().iter().map(|l| Layer {
+        liquid_kg_m2: 0.0,
+        ..*l
+    });
+    work_of(dry, pack.depth_cm())
+}
+
+fn work_of(layers: impl Iterator<Item = Layer>, depth_cm: f64) -> f64 {
+    let kg: f64 = layers.map(|l| l.mass_kg_m2() * hardness(&l)).sum();
+    MIN_PER_KG_M2 * kg * (1.0 + depth_cm / THROW_DEPTH_CM)
 }
 
 /// Effort of a shovel pass over `pack`, however little is there: the overhead and the work.
@@ -85,12 +106,9 @@ pub fn clear_effort(pack: &Pack) -> f64 {
     }
 }
 
-/// Cost of leaving `pack` on the ground for an hour.
+/// Cost of leaving `pack` on the ground for an hour, as far as it [`need`]s clearing.
 pub fn nuisance(pack: &Pack) -> f64 {
-    if !worth_clearing(pack) {
-        return 0.0;
-    }
-    NUISANCE_MIN_PER_H * (pack.depth_cm() / NUISANCE_FULL_CM).min(1.0)
+    need(pack) * NUISANCE_MIN_PER_H * (pack.depth_cm() / NUISANCE_FULL_CM).min(1.0)
 }
 
 /// What is left on the ground when the planning window ends.
@@ -100,38 +118,26 @@ pub struct LeftOver {
     pub cost: f64,
     /// The shovelling it takes.
     pub effort: f64,
-    /// By the end of the forecast there is too little left to clear.
-    pub gone: bool,
 }
 
 /// What `pack`, still on the ground when the planning window ends, costs. `tail` is the rest
-/// of the forecast without new snow. Snow that melts in it costs its nuisance until then.
-/// Snow that does not is cleared as it is, after lying [`TAIL_HOURS`] longer. What is left
-/// below [`CLEAR_FROZEN_KG_M2`] is not worth a pass of its own: it costs its share of the
-/// work, as it will be cleared with the next snow.
+/// of the forecast without new snow, and the snow costs its nuisance through all of it. As
+/// far as the snow still needs clearing when the forecast ends ([`need`]), it is cleared as
+/// it was when the window ended, after lying [`TAIL_HOURS`] longer. The rest is not worth a
+/// pass of its own: it costs its share of the work, its water drained, as it will be cleared
+/// with the next snow.
 pub fn left_over(pack: &Pack, tail: &[HourWeather]) -> LeftOver {
-    let rest = |p: &Pack, lying: f64| LeftOver {
-        cost: lying + work(p),
-        effort: work(p),
-        gone: true,
-    };
-    if !worth_clearing(pack) {
-        return rest(pack, 0.0);
-    }
     let mut later = *pack;
     let mut lying = 0.0;
     for w in tail {
         later.step(w);
-        if !worth_clearing(&later) {
-            return rest(&later, lying);
-        }
         lying += nuisance(&later);
     }
-    let effort = clear_effort(pack);
+    let stays = need(&later);
+    let effort = stays * pass_effort(pack) + (1.0 - stays) * dry_work(&later);
     LeftOver {
-        cost: effort + TAIL_HOURS * nuisance(pack),
+        cost: lying + stays * TAIL_HOURS * nuisance(pack) + effort,
         effort,
-        gone: false,
     }
 }
 
@@ -162,8 +168,30 @@ mod tests {
             dusting.depth_cm()
         );
         assert_eq!(clear_effort(&dusting), 0.0);
-        assert_eq!(nuisance(&dusting), 0.0);
         assert_eq!(clear_effort(&Pack::EMPTY), 0.0);
+        let trace = powder(0.4);
+        assert_eq!(nuisance(&trace), 0.0);
+        assert_eq!(left_over(&trace, &[]).cost, work(&trace));
+    }
+
+    #[test]
+    fn leaving_snow_costs_more_with_every_gram() {
+        // Across the line and the ramp below it, the cost of leaving snow never jumps.
+        let cold = [HourWeather {
+            temperature_c: -6.0,
+            ..HourWeather::default()
+        }; 12];
+        let cost = |swe: f64| {
+            let p = powder(swe);
+            (nuisance(&p), left_over(&p, &cold).cost)
+        };
+        let mut last = cost(0.0);
+        for i in 1..=400 {
+            let now = cost(i as f64 * 0.005);
+            assert!(now.0 >= last.0 && now.1 >= last.1, "{now:?} < {last:?}");
+            assert!(now.1 - last.1 < 0.5, "{} kg/m²: jumps", i as f64 * 0.005);
+            last = now;
+        }
     }
 
     #[test]

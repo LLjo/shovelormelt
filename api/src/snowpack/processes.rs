@@ -1,7 +1,10 @@
 //! The physical processes inside the pack, one hour at a time: melting, refreezing, drainage
 //! and settling. [`Pack::step`](super::Pack::step) runs them in order.
 
-use super::{Pack, MAX_DENSITY_COLD_KG_M3, MAX_DENSITY_WET_KG_M3, SETTLE_KEEP, TRACE_KG_M2};
+use super::{
+    Pack, MAX_DENSITY_COLD_KG_M3, MAX_DENSITY_WET_KG_M3, MAX_LAYERS, POND_KG_M2, SETTLE_KEEP,
+    TRACE_KG_M2,
+};
 
 impl Pack {
     /// Drops layers with no frozen mass left; their water goes to the layer below.
@@ -59,14 +62,21 @@ impl Pack {
         frozen
     }
 
-    /// Lets water beyond each layer's capacity drain down. The bottom layer pools some on the
-    /// pavement; the rest runs off.
+    /// Lets water beyond each layer's capacity drain down. Up to [`POND_KG_M2`] pools on the
+    /// pavement, in the pores from the bottom up: on top of a glaze, or of a sliver too thin
+    /// to hold it. The rest runs off.
     pub(super) fn drain(&mut self) {
+        let mut pool = [0.0; MAX_LAYERS];
+        let mut left = POND_KG_M2;
+        for (share, l) in pool.iter_mut().zip(self.layers()) {
+            *share = left.min(l.pool_room_kg_m2());
+            left -= *share;
+        }
         let mut carried = 0.0;
         for i in (0..self.len).rev() {
             let l = &mut self.layers[i];
             l.liquid_kg_m2 += carried;
-            carried = (l.liquid_kg_m2 - l.capacity_kg_m2(i == 0)).max(0.0);
+            carried = (l.liquid_kg_m2 - l.capacity_kg_m2(pool[i])).max(0.0);
             l.liquid_kg_m2 -= carried;
         }
     }

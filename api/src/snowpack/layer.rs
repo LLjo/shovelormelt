@@ -188,13 +188,20 @@ impl Layer {
         }
     }
 
-    /// Water this layer holds before the rest drains to the layer below. The bottom layer
-    /// also holds a pool on the pavement. Never more than fits in the pores.
-    pub fn capacity_kg_m2(&self, bottom: bool) -> f64 {
-        let pool = if bottom { POND_KG_M2 } else { 0.0 };
-        let held = HOLDING_CAPACITY * self.frozen_kg_m2 + pool;
-        let pores = (self.thickness_m - self.frozen_kg_m2 / ICE_DENSITY_KG_M3).max(0.0) * 1000.0;
-        held.min(pores)
+    /// Water this layer holds before the rest drains to the layer below, `pool` of it pooled
+    /// on the pavement. Never more than fits in the pores.
+    pub fn capacity_kg_m2(&self, pool: f64) -> f64 {
+        (HOLDING_CAPACITY * self.frozen_kg_m2 + pool).min(self.pores_kg_m2())
+    }
+
+    /// Room for a pool: the pores this layer's own water does not fill.
+    pub fn pool_room_kg_m2(&self) -> f64 {
+        (self.pores_kg_m2() - HOLDING_CAPACITY * self.frozen_kg_m2).max(0.0)
+    }
+
+    /// Water that fits in the pores, kg/m².
+    fn pores_kg_m2(&self) -> f64 {
+        (self.thickness_m - self.frozen_kg_m2 / ICE_DENSITY_KG_M3).max(0.0) * 1000.0
     }
 
     /// Adds `other` to this layer.

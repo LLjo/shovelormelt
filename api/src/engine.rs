@@ -9,6 +9,7 @@
 pub mod effort;
 pub mod ensemble;
 mod inputs;
+mod left_alone;
 pub mod plan;
 mod reason;
 #[cfg(test)]
@@ -23,8 +24,9 @@ use serde::Serialize;
 
 use crate::snowpack::{Condition, MeltDrivers, Pack};
 use crate::weather::{Forecast, Hour};
-use effort::{clear_effort, without_snowfall, worth_clearing};
+use effort::{clear_effort, something_to_clear, worth_clearing};
 use inputs::{deadlines, local_start, Inputs};
+use left_alone::LeftAlone;
 use plan::{Outcome, Scored};
 
 /// Less snow and ice than this, by weight (kg/m² of frozen water), needs no shovelling: about
@@ -34,6 +36,8 @@ pub const CLEAR_FROZEN_KG_M2: f64 = 1.0;
 pub const HORIZON_HOURS: i64 = 48;
 /// A first pass this many hours ahead or sooner is "shovel now".
 pub const SHOVEL_NOW_HOURS: usize = 2;
+/// A pass is never shown on less snow than this: a glaze of ice thinner than that shows it.
+pub const MIN_PASS_DEPTH_CM: f64 = 0.1;
 /// Confidence is scaled by this when the forecast reports no snow depth.
 pub const NO_DEPTH_CONFIDENCE: f64 = 0.7;
 
@@ -74,13 +78,16 @@ pub struct Verdict {
     pub hourly_projection: Vec<ProjectedHour>,
 }
 
-/// One shovel pass.
+/// One shovel pass, described over the ensemble, as it was priced.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlannedPass {
     pub at: DateTime<FixedOffset>,
     /// Roughly minutes of work for a 50 m² driveway.
     pub expected_effort: f64,
+    /// The mean over the ensemble, at least [`MIN_PASS_DEPTH_CM`]. It can be more than the
+    /// projection shows: that is the forecast as is.
     pub depth_cm: f64,
+    /// See [`pass_condition`].
     pub condition: Condition,
     /// It snows until this pass and stays dry for a while after: "after 15:00".
     pub snow_stops: bool,
@@ -179,24 +186,24 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
             .single()
             .expect("fixed offsets are unambiguous")
     };
+    let alone = LeftAlone::new(&init, &weather, window);
     let outcome = plan::search(
         &init,
         &weather[..window],
         &weather[window..],
         &deadlines(&times[..=window], prefs.clear_by),
+        alone.may_leave(),
     );
 
-    // What the snow does if nobody shovels: worth clearing at each state, from now.
+    // What the snow does if nobody shovels.
     let mut pack = init;
     let mut melted = Vec::with_capacity(future.len());
-    let mut clearable = vec![worth_clearing(&init)];
     let hourly_projection: Vec<ProjectedHour> = future
         .iter()
         .zip(&weather)
         .map(|(h, w)| {
             let step = pack.step(w);
             melted.push(step.melted);
-            clearable.push(worth_clearing(&pack));
             ProjectedHour {
                 time: local(h.time),
                 temperature_c: h.temperature_c,
@@ -221,17 +228,19 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
     };
     let detail = |scored: &Scored| {
         let (before, left) = plan::replay(&init, &weather[..window], &scored.plan);
+        let members = plan::replay_ensemble(&init, &weather[..window], &scored.plan);
         let passes: Vec<PlannedPass> = scored
             .plan
             .hours()
             .iter()
-            .zip(&before)
+            .zip(before.iter().zip(&members))
             .zip(&scored.pass_effort)
-            .map(|((&k, pack), &effort)| PlannedPass {
+            .map(|((&k, (pack, packs)), &effort)| PlannedPass {
                 at: local(times[k]),
                 expected_effort: effort,
-                depth_cm: pack.depth_cm(),
-                condition: pack.condition().unwrap_or(Condition::Powder),
+                depth_cm: (packs.iter().map(Pack::depth_cm).sum::<f64>() / packs.len() as f64)
+                    .max(MIN_PASS_DEPTH_CM),
+                condition: pass_condition(pack, packs),
                 snow_stops: snow_stops(k),
             })
             .collect();
@@ -246,29 +255,13 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
     let others: Vec<(Vec<PlannedPass>, Pack)> =
         alternatives.iter().map(|(_, a)| detail(a)).collect();
 
-    let snow_seen = clearable[..=window].iter().any(|&c| c);
+    let LeftAlone { seen, clear_from } = alone;
     let kind = match best.plan.hours() {
-        [] if snow_seen => VerdictKind::SkipItMelts,
+        [] if seen => VerdictKind::SkipItMelts,
         [] => VerdictKind::NoSnow,
         [first, ..] if *first <= SHOVEL_NOW_HOURS => VerdictKind::ShovelNow,
         [_] => VerdictKind::ShovelLater,
         _ => VerdictKind::ShovelTwice,
-    };
-    // The state after the last one with snow to clear, if the snow goes for good: in the
-    // window, or (with no new snow, as the planner prices it) in the rest of the forecast.
-    let clear_from = match clearable[..=window].iter().rposition(|&c| c) {
-        None => None,
-        Some(last) if last < window => Some(last + 1),
-        Some(_) => {
-            let mut later = left_alone(&init, &weather[..window]);
-            weather[window..]
-                .iter()
-                .position(|w| {
-                    later.step(&without_snowfall(w));
-                    !worth_clearing(&later)
-                })
-                .map(|j| window + j + 1)
-        }
     };
     let melt_by = match kind {
         VerdictKind::SkipItMelts => clear_from.map(|k| local(times[k])),
@@ -356,13 +349,29 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
     }
 }
 
-/// The pack at the end of `weather` if nobody shovels.
-fn left_alone(init: &Pack, weather: &[crate::snowpack::HourWeather]) -> Pack {
-    let mut pack = *init;
-    weather.iter().for_each(|w| {
-        pack.step(w);
-    });
-    pack
+/// What the snow is like at a pass: as the forecast as is has it, or, where that has almost
+/// nothing to clear, as most versions of the forecast that do have it (the harder on a tie).
+/// The plan follows the ensemble, so a pass can go where only the colder versions have snow.
+fn pass_condition(as_is: &Pack, members: &[Pack]) -> Condition {
+    if something_to_clear(as_is) {
+        if let Some(c) = as_is.condition() {
+            return c;
+        }
+    }
+    let mut votes = [0; Condition::ALL.len()];
+    for c in members
+        .iter()
+        .filter(|p| something_to_clear(p))
+        .filter_map(Pack::condition)
+    {
+        votes[c as usize] += 1;
+    }
+    Condition::ALL
+        .into_iter()
+        .filter(|&c| votes[c as usize] > 0)
+        .max_by_key(|&c| votes[c as usize])
+        .or(as_is.condition())
+        .unwrap_or(Condition::Powder)
 }
 
 fn max_temperature(hours: &[&Hour]) -> f64 {

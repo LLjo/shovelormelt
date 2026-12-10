@@ -91,6 +91,15 @@ fn cm(x: f64) -> String {
     format!("{:.0} cm", x.max(0.0))
 }
 
+/// Like [`cm`], for snow that is there: with a decimal under 1 cm, and never "0 cm".
+fn some_cm(x: f64) -> String {
+    if x < 0.95 {
+        format!("{:.1} cm", x.max(0.1))
+    } else {
+        cm(x)
+    }
+}
+
 /// `"about 25 min"`, to the nearest 5 minutes.
 fn minutes(effort: f64) -> String {
     format!("about {:.0} min", (effort / 5.0).round().max(1.0) * 5.0)
@@ -132,11 +141,11 @@ fn snow_now(f: &Facts) -> String {
         String::new()
     };
     if f.current_cm >= 0.5 {
-        format!("{} on the ground{more}", cm(f.current_cm))
+        format!("{} on the ground{more}", some_cm(f.current_cm))
     } else if f.new_snow_cm >= NOTABLE_CM {
         format!("{} of snow on the way in the next 24 h", cm(f.new_snow_cm))
     } else {
-        format!("Up to {} of snow on the way", cm(f.peak_cm))
+        format!("Up to {} of snow on the way", some_cm(f.peak_cm))
     }
 }
 
@@ -256,7 +265,7 @@ pub fn shovel(f: &Facts, plan: &PlanFacts, contrast: Option<&(Contrast, PlanFact
     if plan.left {
         s += &format!(
             " Even so, about {} is still on the ground in {} h.",
-            cm(plan.left_cm),
+            some_cm(plan.left_cm),
             f.hours
         );
     }
@@ -305,7 +314,7 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
                 2 => "twice".to_string(),
                 n => format!("{n} times"),
             };
-            let deepest = cm(r.passes.iter().map(|p| p.depth_cm).fold(0.0, f64::max));
+            let deepest = some_cm(r.passes.iter().map(|p| p.depth_cm).fold(0.0, f64::max));
             let pile_up = if r.passes.len() == 1 {
                 "first"
             } else {
@@ -346,7 +355,7 @@ fn leave(f: &Facts, r: &PlanFacts) -> String {
         };
         return format!(
             "{melt}: left alone, {}{kind} is still there {then}.",
-            cm(r.left_cm)
+            some_cm(r.left_cm)
         );
     }
     match f.clear_from {
