@@ -1,7 +1,5 @@
-//! Open-Meteo forecast client.
-//!
-//! Parsing is pure and tested natively; only [`fetch_forecast`] touches the network
-//! (through `worker::Fetch`, so it runs in the Workers runtime).
+//! Open-Meteo forecasts: the request URL and a pure parser, tested natively.
+//! The Worker (`lib.rs`) does the fetching and caching.
 
 use std::fmt;
 
@@ -61,8 +59,13 @@ impl std::error::Error for ForecastError {}
 
 /// Request URL for a 3-day hourly forecast (plus yesterday) at `lat`/`lon`.
 pub fn forecast_url(lat: f64, lon: f64) -> String {
+    forecast_url_from(OPEN_METEO_URL, lat, lon)
+}
+
+/// [`forecast_url`] against another Open-Meteo-compatible endpoint (a mock in tests).
+pub fn forecast_url_from(base: &str, lat: f64, lon: f64) -> String {
     format!(
-        "{OPEN_METEO_URL}?latitude={lat}&longitude={lon}&hourly={HOURLY_VARIABLES}\
+        "{base}?latitude={lat}&longitude={lon}&hourly={HOURLY_VARIABLES}\
 &past_days=1&forecast_days=3&timezone=auto"
     )
 }
@@ -132,20 +135,6 @@ pub fn parse_forecast(json: &str) -> Result<Forecast, ForecastError> {
         utc_offset_seconds: raw.utc_offset_seconds,
         hours,
     })
-}
-
-/// Fetches and parses the forecast for `lat`/`lon` from Open-Meteo.
-pub async fn fetch_forecast(lat: f64, lon: f64) -> worker::Result<Forecast> {
-    let url = worker::Url::parse(&forecast_url(lat, lon))?;
-    let mut response = worker::Fetch::Url(url).send().await?;
-    let status = response.status_code();
-    if status != 200 {
-        return Err(worker::Error::RustError(format!(
-            "Open-Meteo answered HTTP {status}"
-        )));
-    }
-    let body = response.text().await?;
-    parse_forecast(&body).map_err(|e| worker::Error::RustError(e.to_string()))
 }
 
 #[cfg(test)]

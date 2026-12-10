@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Shovel or Melt API</title>
+	</head>
+	<body>
+		<noscript>
+			<h1>Shovel or Melt API</h1>
+			<p>
+				The interactive reference needs JavaScript. The API is described in
+				<a href="/openapi.json">openapi.json</a>.
+			</p>
+			<p><code>GET /v1/verdict?lat=59.33&amp;lon=18.07</code></p>
+		</noscript>
+		<div id="app"></div>
+		<script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+		<script>
+			Scalar.createApiReference('#app', { url: '/openapi.json' });
+		</script>
+	</body>
+</html>

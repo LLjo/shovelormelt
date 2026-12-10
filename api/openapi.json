@@ -1,0 +1,294 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Shovel or Melt API",
+    "version": "1.0.0",
+    "summary": "Should I shovel the snow, or will it melt on its own?",
+    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 60 requests per minute to `/v1/*`. Times are ISO 8601 with the location's UTC offset. Units are in the field names."
+  },
+  "servers": [
+    {
+      "url": "https://api.shovelormelt.com"
+    }
+  ],
+  "paths": {
+    "/v1/verdict": {
+      "get": {
+        "operationId": "getVerdict",
+        "summary": "Shovel, or let it melt?",
+        "description": "The verdict for a location, as of now.",
+        "parameters": [
+          { "$ref": "#/components/parameters/lat" },
+          { "$ref": "#/components/parameters/lon" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verdict.",
+            "headers": {
+              "X-Cache": { "$ref": "#/components/headers/X-Cache" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Verdict" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "502": { "$ref": "#/components/responses/BadGateway" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/v1/forecast": {
+      "get": {
+        "operationId": "getForecast",
+        "summary": "The hourly projection behind the verdict",
+        "description": "Every forecast hour after now: the weather and the projected snow depth. Use it for charts.",
+        "parameters": [
+          { "$ref": "#/components/parameters/lat" },
+          { "$ref": "#/components/parameters/lon" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hourly projection.",
+            "headers": {
+              "X-Cache": { "$ref": "#/components/headers/X-Cache" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Forecast" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "502": { "$ref": "#/components/responses/BadGateway" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Liveness check",
+        "responses": {
+          "200": {
+            "description": "The API is up.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "summary": "This document",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 description of the API.",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/docs": {
+      "get": {
+        "operationId": "getDocs",
+        "summary": "Interactive API reference",
+        "responses": {
+          "200": {
+            "description": "An HTML page rendering this document.",
+            "content": {
+              "text/html": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "lat": {
+        "name": "lat",
+        "in": "query",
+        "required": true,
+        "description": "Latitude in degrees. Rounded to 2 decimals.",
+        "schema": { "type": "number", "minimum": -90, "maximum": 90 },
+        "example": 59.33
+      },
+      "lon": {
+        "name": "lon",
+        "in": "query",
+        "required": true,
+        "description": "Longitude in degrees. Rounded to 2 decimals.",
+        "schema": { "type": "number", "minimum": -180, "maximum": 180 },
+        "example": 18.07
+      }
+    },
+    "headers": {
+      "X-Cache": {
+        "description": "`HIT` if the forecast came from the 30-minute cache, `MISS` if it was fetched for this request.",
+        "schema": { "type": "string", "enum": ["HIT", "MISS"] }
+      },
+      "Retry-After": {
+        "description": "Seconds to wait before retrying.",
+        "schema": { "type": "integer" }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "`lat` or `lon` is missing, not a number, or out of range (`invalid_coordinates`).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": "invalid_coordinates", "message": "lat must be between -90 and 90" }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "More than 60 requests in a minute from this IP (`rate_limited`).",
+        "headers": {
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "BadGateway": {
+        "description": "The weather service could not be reached (`upstream_unavailable`), or sent data that cannot back a verdict (`upstream_invalid`).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "The weather service has no forecast after the current hour (`forecast_stale`).",
+        "headers": {
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Verdict": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "latitude",
+          "longitude",
+          "generated_at",
+          "verdict",
+          "melt_by",
+          "confidence",
+          "current_snow_cm",
+          "new_snow_next_24h_cm",
+          "reason"
+        ],
+        "properties": {
+          "latitude": { "type": "number", "description": "The requested latitude, rounded to 2 decimals." },
+          "longitude": { "type": "number", "description": "The requested longitude, rounded to 2 decimals." },
+          "generated_at": { "type": "string", "format": "date-time", "description": "When this verdict was computed (UTC)." },
+          "verdict": {
+            "type": "string",
+            "enum": ["shovel", "melt_tonight", "melt_soon", "no_snow"],
+            "description": "`shovel`: 1 cm or more is still on the ground in 48 h. `melt_tonight`: below 1 cm for good by tomorrow morning. `melt_soon`: below 1 cm for good within 48 h. `no_snow`: below 1 cm for the next 48 h."
+          },
+          "melt_by": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "From this hour on, the snow stays below 1 cm. Null for `shovel` and `no_snow`."
+          },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "current_snow_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground now." },
+          "new_snow_next_24h_cm": { "type": "number", "minimum": 0, "description": "Snowfall forecast for the next 24 hours." },
+          "reason": { "type": "string", "description": "One or two sentences explaining the verdict." }
+        },
+        "example": {
+          "latitude": 59.33,
+          "longitude": 18.07,
+          "generated_at": "2026-12-10T17:00:00Z",
+          "verdict": "melt_tonight",
+          "melt_by": "2026-12-10T23:00:00+01:00",
+          "confidence": 0.93,
+          "current_snow_cm": 5.0,
+          "new_snow_next_24h_cm": 0.0,
+          "reason": "5 cm on the ground. Temperatures up to +5 °C and 8 mm of rain should melt it below 1 cm by Thu 23:00."
+        }
+      },
+      "Forecast": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["latitude", "longitude", "generated_at", "hourly_projection"],
+        "properties": {
+          "latitude": { "type": "number" },
+          "longitude": { "type": "number" },
+          "generated_at": { "type": "string", "format": "date-time" },
+          "hourly_projection": {
+            "type": "array",
+            "description": "Every forecast hour after now, in order.",
+            "items": { "$ref": "#/components/schemas/ProjectedHour" }
+          }
+        }
+      },
+      "ProjectedHour": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["time", "temperature_c", "snowfall_cm", "rain_mm", "melt_cm", "snow_depth_cm"],
+        "properties": {
+          "time": { "type": "string", "format": "date-time", "description": "End of the hour, with the location's UTC offset." },
+          "temperature_c": { "type": "number" },
+          "snowfall_cm": { "type": "number", "description": "Snowfall during the hour." },
+          "rain_mm": { "type": "number", "description": "Rain during the hour." },
+          "melt_cm": { "type": "number", "minimum": 0, "description": "Snow depth melted during the hour." },
+          "snow_depth_cm": { "type": "number", "minimum": 0, "description": "Projected depth at the end of the hour." }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error", "message"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_coordinates",
+              "rate_limited",
+              "upstream_unavailable",
+              "upstream_invalid",
+              "forecast_stale",
+              "not_found",
+              "method_not_allowed"
+            ]
+          },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

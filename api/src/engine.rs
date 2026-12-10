@@ -63,19 +63,65 @@ pub struct ProjectedHour {
     pub snow_depth_cm: f64,
 }
 
-/// Assesses whether the snow at the forecast's location needs shovelling, as of `now`.
-pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict {
+/// Why a forecast cannot back a verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unusable {
+    /// A value is NaN or infinite.
+    NonFinite,
+    /// No forecast hour lies after the current hour.
+    NoFutureHours,
+}
+
+/// Checks that `forecast` can back a verdict as of `now`. [`assess`] trusts its input and
+/// answers confidently even for a forecast that fails this check.
+pub fn check_usable(forecast: &Forecast, now: DateTime<Utc>) -> Result<(), Unusable> {
+    let finite = |h: &Hour| {
+        [
+            Some(h.temperature_c),
+            Some(h.precipitation_mm),
+            Some(h.rain_mm),
+            Some(h.snowfall_cm),
+            h.snow_depth_cm,
+            Some(h.shortwave_radiation_wm2),
+            h.wind_speed_kmh,
+            h.dew_point_c,
+        ]
+        .into_iter()
+        .flatten()
+        .all(f64::is_finite)
+    };
+    if !forecast.hours.iter().all(finite) {
+        return Err(Unusable::NonFinite);
+    }
+    let (_, _, start) = local_start(forecast, now);
+    if !forecast.hours.iter().any(|h| h.time > start) {
+        return Err(Unusable::NoFutureHours);
+    }
+    Ok(())
+}
+
+/// The forecast's offset, `now` in local time, and the start of the current local hour.
+fn local_start(
+    forecast: &Forecast,
+    now: DateTime<Utc>,
+) -> (FixedOffset, NaiveDateTime, NaiveDateTime) {
     let offset = FixedOffset::east_opt(forecast.utc_offset_seconds)
         .unwrap_or_else(|| FixedOffset::east_opt(0).expect("zero offset is valid"));
+    let now_local = now.with_timezone(&offset).naive_local();
+    let start = now_local
+        .date()
+        .and_time(NaiveTime::from_hms_opt(now_local.hour(), 0, 0).expect("valid hour"));
+    (offset, now_local, start)
+}
+
+/// Assesses whether the snow at the forecast's location needs shovelling, as of `now`.
+pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict {
+    let (offset, now_local, start) = local_start(forecast, now);
     let local = |t: NaiveDateTime| {
         t.and_local_timezone(offset)
             .single()
             .expect("fixed offsets are unambiguous")
     };
-    let now_local = now.with_timezone(&offset).naive_local();
-    let start = now_local
-        .date()
-        .and_time(NaiveTime::from_hms_opt(now_local.hour(), 0, 0).expect("valid hour"));
     let horizon_end = start + Duration::hours(HORIZON_HOURS);
 
     let observed_depth = forecast
