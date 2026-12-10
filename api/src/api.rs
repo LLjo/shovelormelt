@@ -1,0 +1,312 @@
+//! Public API v1: routing, validation and response bodies.
+//!
+//! Pure apart from the [`Upstream`] it is handed, so it runs natively in tests.
+//! `lib.rs` adds what needs the Workers runtime: rate limiting, the cache, CORS.
+
+mod query;
+#[cfg(test)]
+mod tests;
+mod upstream;
+
+pub use query::{shoveled_at, Coords, SHOVELED_MAX_AGE_HOURS, SHOVELED_SKEW_MINUTES};
+use upstream::check_usable;
+pub use upstream::{
+    parse_upstream, upstream_unreachable, usable_upstream, CacheStatus, Upstream,
+    STALE_TTL_SECONDS, UPSTREAM_TTL_SECONDS,
+};
+
+use chrono::{DateTime, FixedOffset, SubsecRound, Utc};
+use serde::Serialize;
+use serde_json::json;
+use worker::Url;
+
+use crate::budget;
+use crate::engine::{self, Alternative, PlannedPass, ProjectedHour, VerdictKind};
+use crate::snowpack::Condition;
+
+pub const OPENAPI_JSON: &str = include_str!("../openapi.json");
+pub const DOCS_HTML: &str = include_str!("docs.html");
+
+/// Requests per minute per IP on `/v1/*`. The limit itself is set in `wrangler.toml`.
+pub const RATE_LIMIT_PER_MINUTE: u32 = 20;
+
+const NO_STORE: &str = "no-store";
+/// Verdicts and projections: clients may reuse them for a while.
+const V1_CACHE_CONTROL: &str = "public, max-age=600";
+const STATIC_CACHE_CONTROL: &str = "public, max-age=3600";
+const JSON: &str = "application/json; charset=utf-8";
+
+/// A JSON error: `{"error": code, "message": message}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApiError {
+    pub status: u16,
+    pub code: &'static str,
+    pub message: String,
+    /// `Retry-After` in seconds, if not the default for the status.
+    pub retry_after: Option<u32>,
+}
+
+impl ApiError {
+    pub fn new(status: u16, code: &'static str, message: impl Into<String>) -> Self {
+        ApiError {
+            status,
+            code,
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// The daily cap of Open-Meteo calls is reached and no stale copy is left: retry at 00:00 UTC.
+    pub fn daily_capacity(now: DateTime<Utc>) -> Self {
+        ApiError {
+            retry_after: Some(budget::seconds_until_utc_midnight(now)),
+            ..ApiError::new(
+                503,
+                "daily_capacity",
+                "today's budget of weather service calls is used up; try again after 00:00 UTC",
+            )
+        }
+    }
+
+    fn upstream_unavailable(message: impl Into<String>) -> Self {
+        ApiError::new(502, "upstream_unavailable", message)
+    }
+
+    fn upstream_invalid(message: impl Into<String>) -> Self {
+        ApiError::new(502, "upstream_invalid", message)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApiResponse {
+    pub status: u16,
+    /// Everything but CORS, which the Worker adds to every response.
+    pub headers: Vec<(&'static str, String)>,
+    pub body: String,
+}
+
+impl ApiResponse {
+    fn new(status: u16, content_type: &str, cache_control: &str, body: String) -> Self {
+        ApiResponse {
+            status,
+            headers: vec![
+                ("Content-Type", content_type.to_string()),
+                ("Cache-Control", cache_control.to_string()),
+            ],
+            body,
+        }
+    }
+
+    fn json(status: u16, cache_control: &str, body: &impl Serialize) -> Self {
+        let body = serde_json::to_string(body).expect("API bodies serialize");
+        ApiResponse::new(status, JSON, cache_control, body)
+    }
+
+    fn with_header(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((name, value.into()));
+        self
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+impl From<ApiError> for ApiResponse {
+    fn from(e: ApiError) -> Self {
+        let response = ApiResponse::json(
+            e.status,
+            NO_STORE,
+            &json!({ "error": e.code, "message": e.message }),
+        );
+        match (e.retry_after, e.status) {
+            (Some(seconds), _) => response.with_header("Retry-After", seconds.to_string()),
+            (None, 503) => response.with_header("Retry-After", UPSTREAM_TTL_SECONDS.to_string()),
+            _ => response,
+        }
+    }
+}
+
+/// The 429 answer when a client goes over [`RATE_LIMIT_PER_MINUTE`].
+pub fn rate_limited() -> ApiResponse {
+    ApiResponse::from(ApiError::new(
+        429,
+        "rate_limited",
+        format!("too many requests: the limit is {RATE_LIMIT_PER_MINUTE} per minute per IP"),
+    ))
+    .with_header("Retry-After", "60")
+}
+
+/// Whether a request to `path` counts against the rate limit.
+pub fn is_rate_limited_path(method: &str, path: &str) -> bool {
+    method != "OPTIONS" && path.starts_with("/v1/")
+}
+
+const PATHS: [&str; 5] = [
+    "/v1/verdict",
+    "/v1/forecast",
+    "/health",
+    "/openapi.json",
+    "/docs",
+];
+
+/// Answers one request. `now` is the current time.
+pub async fn handle(
+    method: &str,
+    url: &Url,
+    upstream: &impl Upstream,
+    now: DateTime<Utc>,
+) -> ApiResponse {
+    let path = url.path();
+    if method == "OPTIONS" {
+        return ApiResponse::new(204, "text/plain", STATIC_CACHE_CONTROL, String::new())
+            .with_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+            .with_header("Access-Control-Allow-Headers", "*")
+            .with_header("Access-Control-Max-Age", "86400");
+    }
+    if path == "/" {
+        return ApiResponse::new(302, "text/plain", STATIC_CACHE_CONTROL, String::new())
+            .with_header("Location", "/docs");
+    }
+    if !PATHS.contains(&path) {
+        return ApiError::new(404, "not_found", format!("no such endpoint: {path}")).into();
+    }
+    if method != "GET" && method != "HEAD" {
+        return ApiResponse::from(ApiError::new(
+            405,
+            "method_not_allowed",
+            format!("{path} only answers GET"),
+        ))
+        .with_header("Allow", "GET, HEAD, OPTIONS");
+    }
+    match path {
+        "/v1/verdict" => verdict(url, upstream, now).await,
+        "/v1/forecast" => forecast(url, upstream, now).await,
+        "/health" => ApiResponse::json(200, NO_STORE, &json!({ "ok": true })),
+        "/openapi.json" => {
+            ApiResponse::new(200, JSON, STATIC_CACHE_CONTROL, OPENAPI_JSON.to_string())
+        }
+        _ => ApiResponse::new(
+            200,
+            "text/html; charset=utf-8",
+            STATIC_CACHE_CONTROL,
+            DOCS_HTML.to_string(),
+        ),
+    }
+}
+
+/// Body of `GET /v1/verdict`: the engine's verdict without the hourly projection.
+#[derive(Serialize)]
+struct VerdictBody {
+    latitude: f64,
+    longitude: f64,
+    generated_at: DateTime<Utc>,
+    verdict: VerdictKind,
+    plan: Vec<PlannedPass>,
+    snow_condition_now: Option<Condition>,
+    alternatives: Vec<Alternative>,
+    melt_by: Option<DateTime<FixedOffset>>,
+    confidence: f64,
+    current_snow_cm: f64,
+    new_snow_next_24h_cm: f64,
+    shoveled_at: Option<DateTime<FixedOffset>>,
+    reason: String,
+}
+
+/// Body of `GET /v1/forecast`: the hourly projection behind the verdict.
+#[derive(Serialize)]
+struct ForecastBody {
+    latitude: f64,
+    longitude: f64,
+    generated_at: DateTime<Utc>,
+    shoveled_at: Option<DateTime<FixedOffset>>,
+    hourly_projection: Vec<ProjectedHour>,
+}
+
+async fn verdict(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> ApiResponse {
+    match assess(url, upstream, now).await {
+        Ok((coords, v, cache)) => {
+            let body = VerdictBody {
+                latitude: coords.lat,
+                longitude: coords.lon,
+                generated_at: now.trunc_subsecs(0),
+                verdict: v.verdict,
+                plan: v.plan.into_iter().map(round_pass).collect(),
+                snow_condition_now: v.snow_condition_now,
+                alternatives: v
+                    .alternatives
+                    .into_iter()
+                    .map(|a| Alternative {
+                        plan: a.plan.into_iter().map(round_pass).collect(),
+                        expected_effort: round2(a.expected_effort),
+                    })
+                    .collect(),
+                melt_by: v.melt_by,
+                confidence: round2(v.confidence),
+                current_snow_cm: round2(v.current_snow_cm),
+                new_snow_next_24h_cm: round2(v.new_snow_next_24h_cm),
+                shoveled_at: v.shoveled_at,
+                reason: v.reason,
+            };
+            ApiResponse::json(200, V1_CACHE_CONTROL, &body).with_header("X-Cache", cache.as_str())
+        }
+        Err(e) => e.into(),
+    }
+}
+
+async fn forecast(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> ApiResponse {
+    match assess(url, upstream, now).await {
+        Ok((coords, v, cache)) => {
+            let hourly_projection = v
+                .hourly_projection
+                .into_iter()
+                .map(|p| ProjectedHour {
+                    melt_cm: round2(p.melt_cm),
+                    snow_depth_cm: round2(p.snow_depth_cm),
+                    swe_kg_m2: round2(p.swe_kg_m2),
+                    shovel_effort: round2(p.shovel_effort),
+                    ..p
+                })
+                .collect();
+            let body = ForecastBody {
+                latitude: coords.lat,
+                longitude: coords.lon,
+                generated_at: now.trunc_subsecs(0),
+                shoveled_at: v.shoveled_at,
+                hourly_projection,
+            };
+            ApiResponse::json(200, V1_CACHE_CONTROL, &body).with_header("X-Cache", cache.as_str())
+        }
+        Err(e) => e.into(),
+    }
+}
+
+async fn assess(
+    url: &Url,
+    upstream: &impl Upstream,
+    now: DateTime<Utc>,
+) -> Result<(Coords, engine::Verdict, CacheStatus), ApiError> {
+    let coords = Coords::from_query(url)?;
+    let prefs = engine::Preferences {
+        shoveled_at: shoveled_at(url, now)?,
+        ..engine::Preferences::default()
+    };
+    let (forecast, cache) = upstream.forecast(coords).await?;
+    check_usable(&forecast, now)?;
+    Ok((coords, engine::assess_with(&forecast, now, &prefs), cache))
+}
+
+fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
+fn round_pass(p: PlannedPass) -> PlannedPass {
+    PlannedPass {
+        expected_effort: round2(p.expected_effort),
+        depth_cm: round2(p.depth_cm),
+        ..p
+    }
+}

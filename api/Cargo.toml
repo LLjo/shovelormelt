@@ -1,0 +1,26 @@
+[package]
+name = "shovelormelt-api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+worker = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+# The `#[durable_object]` macro expands to code that names this crate.
+wasm-bindgen = "0.2.130"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+# The engine's monotonicity tests simulate thousands of forecasts: about 7 times faster
+# optimised.
+[profile.test]
+opt-level = 1

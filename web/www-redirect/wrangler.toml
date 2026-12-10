@@ -1,0 +1,8 @@
+# Redirects www.shovelormelt.com/* to https://shovelormelt.com/* (308, path and query kept).
+name = "shovelormelt-www-redirect"
+account_id = "acea55515c8762fc03a4e92d1d737c9f"
+main = "worker.js"
+compatibility_date = "2026-12-08"
+workers_dev = false
+
+routes = [{ pattern = "www.shovelormelt.com", custom_domain = true }]

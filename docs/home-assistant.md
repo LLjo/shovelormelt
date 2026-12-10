@@ -1,0 +1,179 @@
+# Home Assistant
+
+The [public API](../api/openapi.json) is free and needs no key. Home Assistant can poll it with the [RESTful integration](https://www.home-assistant.io/integrations/rest/).
+
+## Sensor
+
+Add this to `configuration.yaml` and replace the coordinates with yours. The API rounds them to 2 decimals (about 1 km) anyway. It refreshes its forecast every 30 minutes, so polling more often than `scan_interval: 1800` gains nothing.
+
+```yaml
+rest:
+  - resource: "https://api.shovelormelt.com/v1/verdict?lat=59.33&lon=18.07"
+    scan_interval: 1800
+    sensor:
+      - name: "Shovel or melt"
+        unique_id: shovelormelt_verdict
+        icon: mdi:snowflake-melt
+        # no_snow, skip_it_melts, shovel_now, shovel_later or shovel_twice
+        value_template: "{{ value_json.verdict }}"
+        json_attributes:
+          - plan
+          - snow_condition_now
+          - melt_by
+          - confidence
+          - reason
+          - current_snow_cm
+          - new_snow_next_24h_cm
+```
+
+This creates `sensor.shovel_or_melt`. Its state is the verdict:
+
+| State | Meaning |
+| --- | --- |
+| `no_snow` | Too little to shovel for the next 48 hours: under about 1 cm of fresh snow or 1 mm of ice. |
+| `skip_it_melts` | There is snow, but it melts before shovelling pays off. `melt_by` says when. |
+| `shovel_now` | The first pass is now or within 2 hours. |
+| `shovel_later` | One pass, later. `plan` says when. |
+| `shovel_twice` | Two or more passes, the first one later. |
+
+The attributes are:
+
+| Attribute | Example | Meaning |
+| --- | --- | --- |
+| `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder", "snow_stops": true}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for a 50 m² driveway. `snow_stops`: the snow stops at that time. |
+| `snow_condition_now` | `slush` | `powder`, `wet`, `slush`, `crust` or `ice`. `null` with no snow on the ground. |
+| `melt_by` | `2026-12-11T13:00:00+01:00` | For `skip_it_melts`: from this hour on, too little is left to shovel. It can be more than 48 hours ahead. `null` otherwise. |
+| `confidence` | `0.77` | 0 to 1: how often the same plan wins when the forecast is a little off. |
+| `reason` | `Shovel tomorrow after 15:00, when the snow stops. …` | One to three sentences, ready for a notification. |
+| `current_snow_cm` | `10.0` | Snow on the ground now. |
+| `new_snow_next_24h_cm` | `6.0` | Snowfall forecast for the next 24 hours. |
+
+To use the location set in Home Assistant instead of fixed coordinates, replace `resource` with:
+
+```yaml
+    resource_template: >-
+      https://api.shovelormelt.com/v1/verdict?lat={{ state_attr('zone.home', 'latitude') }}&lon={{ state_attr('zone.home', 'longitude') }}
+```
+
+If the API cannot reach the weather service, it answers with an HTTP error, and the sensor becomes `unavailable` until the next poll succeeds.
+
+## Tell it you shovelled
+
+The API assumes nobody has touched the snow. Once you have cleared the driveway, pass `shoveled_at` and it counts only the snow that falls (and melts or freezes) after that. It takes `now` or a time with a UTC offset within the last 72 hours; an older or future time makes the API answer 400, and the sensor `unavailable`.
+
+Keep the time in an [`input_datetime`](https://www.home-assistant.io/integrations/input_datetime/) helper, set by an [`input_button`](https://www.home-assistant.io/integrations/input_button/) you press when you are done (or set the date and time by hand for an earlier pass):
+
+```yaml
+input_datetime:
+  driveway_shoveled:
+    name: "Driveway shovelled"
+    has_date: true
+    has_time: true
+
+input_button:
+  driveway_shoveled_now:
+    name: "I shovelled"
+    icon: mdi:shovel
+
+automation:
+  - alias: "Snow: I shovelled"
+    triggers:
+      - trigger: state
+        entity_id: input_button.driveway_shoveled_now
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.driveway_shoveled
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      # Ask again now instead of at the next poll.
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.shovel_or_melt
+```
+
+Then template the sensor's URL. The time goes along only while it is under 71 hours old (an hour of margin for clocks that disagree), so the sensor never asks with a time the API refuses:
+
+```yaml
+rest:
+  - resource_template: >-
+      https://api.shovelormelt.com/v1/verdict?lat=59.33&lon=18.07
+      {%- set ts = state_attr('input_datetime.driveway_shoveled', 'timestamp') %}
+      {%- if ts and now().timestamp() - ts < 71 * 3600 -%}
+        &shoveled_at={{ ts | timestamp_custom('%Y-%m-%dT%H:%M:%SZ', false) }}
+      {%- endif %}
+    scan_interval: 1800
+    sensor:
+      # ...as above
+```
+
+The verdict echoes `shoveled_at` (`null` without a time); add it to `json_attributes` to see it. With a time, `current_snow_cm` is the snow that came down since, as it lies now. The pass counts from the start of its hour, so snow that fell earlier in that hour counts as fallen since.
+
+## The next shovel time
+
+A [template sensor](https://www.home-assistant.io/integrations/template/) turns the first pass of the plan into a timestamp. Dashboards show it as "in 3 hours", and automations can trigger on it. Add it to `configuration.yaml` next to the `rest:` block:
+
+```yaml
+template:
+  - sensor:
+      - name: "Next shovel time"
+        unique_id: shovelormelt_next_shovel
+        device_class: timestamp
+        icon: mdi:shovel
+        state: >-
+          {% set plan = state_attr('sensor.shovel_or_melt', 'plan') %}
+          {{ plan[0].at if plan else none }}
+```
+
+This creates `sensor.next_shovel_time`. It is `unknown` when there is nothing to shovel. The plan's times are on the hour, in the location's time zone.
+
+## Automation: tell me when it is time to shovel
+
+This automation sends a notification when the first pass of the plan is due: when its time comes, or right away when a poll brings a plan that says "now". It sends nothing when the snow will melt. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
+
+```yaml
+automation:
+  - alias: "Snow: tell me when to shovel"
+    triggers:
+      # The next shovel time has come (or was already here when the plan arrived).
+      - trigger: template
+        value_template: >-
+          {% set at = states('sensor.next_shovel_time') %}
+          {{ at not in ['unknown', 'unavailable'] and as_datetime(at) <= now() }}
+    conditions:
+      # At most one notification every 3 hours.
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none
+             or now() - this.attributes.last_triggered > timedelta(hours=3) }}
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          title: "Time to shovel"
+          message: "{{ state_attr('sensor.shovel_or_melt', 'reason') }}"
+```
+
+A template trigger fires when its template turns true. This one is checked every minute (it uses `now()`) and whenever the sensor changes. So:
+
+- A plan that moves (the snow stops later than forecast) moves the notification with it.
+- A plan whose first pass is in the current hour notifies right after the poll that brings it. A pass up to 2 hours away already makes the verdict `shovel_now`, but the notification waits for the time itself.
+- While the same pass is due, the template stays true, so the polls that follow do not notify again. It fires again once the plan's next pass comes, or after a time with nothing to shovel.
+
+To be told 30 minutes early, compare `as_datetime(at) - timedelta(minutes=30) <= now()` instead.
+
+When the API is unreachable, the sensors become `unavailable` and then come back, which can notify again. The 3-hour condition stops most repeats.
+
+There is no confidence filter on purpose. `confidence` says how often the same plan (the same number of passes, each within 3 hours) wins when the forecast is a little off. In a long, heavy snowfall it is often low because the best times move around, not because you can skip shovelling. To skip shaky plans anyway, add:
+
+```yaml
+      - condition: numeric_state
+        entity_id: sensor.shovel_or_melt
+        attribute: confidence
+        above: 0.6
+```
+
+If you put automations in `automations.yaml` (the UI editor's file), leave out the top-level `automation:` key and paste the list item.
+
+## Limits
+
+Each IP may make 20 requests per minute to `/v1/*`. One sensor polling every 30 minutes is nowhere near that. The full API is described in [`openapi.json`](../api/openapi.json), and as a browsable reference at `https://api.shovelormelt.com/docs`. How the plan is made: [engine.md](engine.md).
