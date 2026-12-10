@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   api:
-    name: api (fmt, clippy, test, build)
+    name: api (fmt, clippy, test, build, e2e)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -32,6 +32,14 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: worker-build --release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      # openapi.json against the OpenAPI 3.1 schema, then end to end under wrangler dev.
+      - run: npm test
 
   web:
     name: web (lint, check, test, build)

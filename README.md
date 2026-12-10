@@ -4,8 +4,9 @@ Shovel or let it melt? Web app + public API telling you if your snow will melt b
 
 ## Layout
 
-- `api/`: Rust Cloudflare Worker ([workers-rs](https://github.com/cloudflare/workers-rs)). `GET /health` returns `{"ok":true}`.
-  - `api/src/engine.rs`: pure melt engine, forecast -> "shovel or melt" verdict ([docs/engine.md](docs/engine.md)); `api/src/weather.rs`: Open-Meteo client.
+- `api/`: Rust Cloudflare Worker ([workers-rs](https://github.com/cloudflare/workers-rs)), the public API v1 (below).
+  - `api/src/engine.rs`: pure melt engine, forecast -> "shovel or melt" verdict ([docs/engine.md](docs/engine.md)); `api/src/weather.rs`: Open-Meteo URL and parser.
+  - `api/src/api.rs`: routing, validation and responses (pure, tested natively over fixtures); `api/src/lib.rs`: the Workers glue (rate limit, Cache API, CORS).
 - `web/`: SvelteKit (Svelte 5, TypeScript strict) + Tailwind + DaisyUI, built for Cloudflare with `adapter-cloudflare`.
 
 ## Prerequisites
@@ -21,8 +22,21 @@ Shovel or let it melt? Web app + public API telling you if your snow will melt b
 cd api
 npm install
 npx wrangler dev   # builds with worker-build, serves on :8787
-curl localhost:8787/health   # {"ok":true}
+curl -i 'localhost:8787/v1/verdict?lat=59.33&lon=18.07'   # 200, X-Cache: MISS, then HIT
+curl 'localhost:8787/v1/verdict?lat=999&lon=0'            # 400 invalid_coordinates
 ```
+
+## Public API v1
+
+Free, no key, CORS `*`. Described in [`api/openapi.json`](api/openapi.json) and browsable at `/docs`.
+
+- `GET /v1/verdict?lat=&lon=`: `shovel`, `melt_tonight`, `melt_soon` or `no_snow`, plus `melt_by`, `confidence` and a `reason`.
+- `GET /v1/forecast?lat=&lon=`: the hourly projection behind the verdict.
+- `GET /health`, `GET /openapi.json`, `GET /docs`.
+
+Coordinates are rounded to 2 decimals. The Open-Meteo response for a rounded location is cached for 30 minutes with the Workers Cache API (`X-Cache: HIT|MISS`). Each IP may make 60 requests per minute to `/v1/*` (`[[ratelimits]]` in `wrangler.toml`), after which the API answers 429. When the forecast is unusable (an upstream error, non-finite values, or no hours after now), the API answers 502 or 503 with a JSON error, never a verdict.
+
+Home Assistant: [docs/home-assistant.md](docs/home-assistant.md).
 
 Checks:
 
@@ -31,6 +45,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 worker-build --release
+npm test   # openapi.json against the OpenAPI 3.1 schema, then end to end under wrangler dev with a mock Open-Meteo
 ```
 
 ## Run the web app
@@ -54,4 +69,4 @@ Imports from `src/lib` use the SvelteKit 3 subpath import `#lib/...` with the fi
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request: the API job runs fmt, clippy, test and `worker-build`; the web job runs lint, check, test and build. There is no deploy step.
+`.github/workflows/ci.yml` runs on every push and pull request: the API job runs fmt, clippy, test, `worker-build` and `npm test` (OpenAPI validation, end to end under `wrangler dev`); the web job runs lint, check, test and build. There is no deploy step.

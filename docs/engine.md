@@ -4,7 +4,10 @@
 
 ```rust
 pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict
+pub fn check_usable(forecast: &Forecast, now: DateTime<Utc>) -> Result<(), Unusable>
 ```
+
+`assess` trusts its input. Given NaN values or a forecast that ends before `now`, it still answers, and confidently. Callers run `check_usable` first: the API answers 502 for `Unusable::NonFinite` and 503 for `Unusable::NoFutureHours`.
 
 ## Input
 

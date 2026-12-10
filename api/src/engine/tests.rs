@@ -329,6 +329,36 @@ fn no_future_hours_is_a_low_confidence_shovel() {
 }
 
 #[test]
+fn a_full_forecast_is_usable() {
+    let f = fixture(|_| Some(5.0), |_, _| dry(-3.0));
+    assert_eq!(check_usable(&f, now()), Ok(()));
+}
+
+#[test]
+fn non_finite_values_are_unusable() {
+    let mut f = fixture(|_| Some(5.0), |_, _| dry(-3.0));
+    f.hours[60].temperature_c = f64::NAN;
+    assert_eq!(check_usable(&f, now()), Err(Unusable::NonFinite));
+
+    let mut f = fixture(|_| Some(5.0), |_, _| dry(-3.0));
+    f.hours[10].snow_depth_cm = Some(f64::INFINITY);
+    assert_eq!(check_usable(&f, now()), Err(Unusable::NonFinite));
+}
+
+#[test]
+fn a_forecast_that_ends_by_now_is_unusable() {
+    let mut f = fixture(|_| Some(5.0), |_, _| dry(3.0));
+    f.hours.retain(|h| h.time <= local(10, 18));
+    assert_eq!(check_usable(&f, now()), Err(Unusable::NoFutureHours));
+    // A day later, the whole fixture lies in the past.
+    let f = fixture(|_| Some(5.0), |_, _| dry(3.0));
+    assert_eq!(
+        check_usable(&f, now() + Duration::days(3)),
+        Err(Unusable::NoFutureHours)
+    );
+}
+
+#[test]
 fn verdict_serializes_for_the_api() {
     let f = fixture(
         |_| Some(5.0),
