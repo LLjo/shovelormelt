@@ -56,6 +56,20 @@ npm ci
 npm run dev     # http://localhost:5173
 ```
 
+The page calls the API at `PUBLIC_API_BASE` (default `https://api.shovelormelt.com`, see `web/.env.example`). It is inlined at build time. Against a local API:
+
+```sh
+cd api && npx wrangler dev                          # API on http://localhost:8787
+cd web && PUBLIC_API_BASE=http://localhost:8787 npm run dev
+```
+
+Without cargo, `npm run mock-api` serves the API's shapes from a dependency-free mock on port 8787 (`PORT` to change it). `MOCK_SCENARIO` picks the answer: `melt_tonight` (default), `melt_soon`, `shovel`, `no_snow`, `rate_limited` (429), `upstream_invalid` (502), `forecast_stale` (503), `forecast_error` (verdict OK, forecast 502) or `slow` (3 s delay).
+
+```sh
+cd web && MOCK_SCENARIO=melt_soon npm run mock-api
+cd web && PUBLIC_API_BASE=http://localhost:8787 npm run dev
+```
+
 Checks:
 
 ```sh
