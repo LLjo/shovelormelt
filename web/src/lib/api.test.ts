@@ -109,7 +109,14 @@ describe('guards', () => {
 		[
 			'a pass with an unknown condition',
 			(v: Record<string, unknown>) =>
-				(v.plan = [{ at: 'x', expected_effort: 1, depth_cm: 2, condition: 'mush' }])
+				(v.plan = [
+					{ at: 'x', expected_effort: 1, depth_cm: 2, condition: 'mush', snow_stops: false }
+				])
+		],
+		[
+			'a pass without snow_stops',
+			(v: Record<string, unknown>) =>
+				(v.plan = [{ at: 'x', expected_effort: 1, depth_cm: 2, condition: 'wet' }])
 		],
 		['an unknown snow condition', (v: Record<string, unknown>) => (v.snow_condition_now = 'x')],
 		[

@@ -171,7 +171,7 @@ export function depthChart(
 
 	const span = Math.round((last.utcMs - first.utcMs) / HOUR_MS) + (nowCm === null ? 1 : 0);
 	let summary = `Snow depth over the next ${span} hours: from ${formatCm(first.cm)} to ${formatCm(last.cm)}`;
-	summary += meltX !== null ? `, below 1 cm from ${meltLabel}.` : '.';
+	summary += meltX !== null ? `, melted by ${meltLabel}.` : '.';
 	if (passes.length > 0) {
 		summary += ` Shovel at ${passes.map((p) => p.label).join(', then ')}.`;
 	}

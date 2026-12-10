@@ -10,7 +10,13 @@ use super::super::*;
 fn best(f: &Forecast) -> plan::Scored {
     let i = inputs::Inputs::new(f, now());
     let deadlines = vec![false; i.window + 1];
-    plan::search(&i.init, &i.weather[..i.window], &deadlines).best
+    plan::search(
+        &i.init,
+        &i.weather[..i.window],
+        &i.weather[i.window..],
+        &deadlines,
+    )
+    .best
 }
 
 #[test]
@@ -34,6 +40,46 @@ fn more_snowfall_never_lowers_the_total_effort() {
             last = (cost, effort);
         }
     }
+}
+
+/// How far the best plan's cost and effort may drop when more snow is forecast: see
+/// "Monotonicity" in `docs/engine.md` for why it can drop at all.
+const DROP_TOLERANCE: f64 = 0.02;
+
+#[test]
+fn more_future_snowfall_never_lowers_the_cost_of_a_random_forecast() {
+    let (mut dropped, mut checked, mut too_far) = (0, 0, Vec::new());
+    for seed in 0..300 {
+        let f = random_forecast(seed);
+        let mut last: Option<(f64, plan::Scored)> = None;
+        for k in [1.0, 1.1, 1.25, 1.5, 2.0] {
+            let b = best(&scaled_snowfall(&f, k));
+            if let Some((lk, l)) = &last {
+                checked += 1;
+                dropped += usize::from(b.cost < l.cost - 1e-9 || b.effort() < l.effort() - 1e-9);
+                if b.cost < l.cost * (1.0 - DROP_TOLERANCE) - 1e-9
+                    || b.effort() < l.effort() * (1.0 - DROP_TOLERANCE) - 1e-9
+                {
+                    too_far.push(format!(
+                        "seed {seed}, snowfall x{lk} -> x{k}: cost {:.2} -> {:.2}, effort {:.2} \
+                         -> {:.2}, plan {:?} -> {:?}",
+                        l.cost,
+                        b.cost,
+                        l.effort(),
+                        b.effort(),
+                        l.plan.hours(),
+                        b.plan.hours()
+                    ));
+                }
+            }
+            last = Some((k, b));
+        }
+    }
+    eprintln!(
+        "{dropped} of {checked} steps dropped, {} by more than {DROP_TOLERANCE}",
+        too_far.len()
+    );
+    assert!(too_far.is_empty(), "{}", too_far.join("\n"));
 }
 
 #[test]

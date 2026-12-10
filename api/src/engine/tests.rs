@@ -21,7 +21,7 @@ fn assert_well_formed(v: &Verdict) {
         assert!(p.shovel_effort >= 0.0);
     }
     for p in &v.plan {
-        assert!(p.depth_cm >= CLEAR_DEPTH_CM, "a pass on {} cm", p.depth_cm);
+        assert!(p.depth_cm > 0.0, "a pass on {} cm", p.depth_cm);
         assert!(p.expected_effort > 0.0);
     }
     assert!(v.plan.windows(2).all(|w| w[0].at < w[1].at));
@@ -193,7 +193,7 @@ fn a_dusting_below_the_clearing_depth_is_no_snow() {
     let v = assess(&f, now());
     assert_well_formed(&v);
     assert_eq!(v.verdict, VerdictKind::NoSnow);
-    assert!(v.reason.contains("stays under 1 cm"), "{}", v.reason);
+    assert!(v.reason.contains("too little to shovel"), "{}", v.reason);
 }
 
 #[test]
@@ -209,9 +209,7 @@ fn a_melt_followed_by_fresh_snow_is_not_a_melt() {
     let v = assess(&f, now());
     assert_well_formed(&v);
     assert!(
-        v.hourly_projection
-            .iter()
-            .any(|p| p.snow_depth_cm < CLEAR_DEPTH_CM),
+        v.hourly_projection.iter().any(|p| p.shovel_effort == 0.0),
         "the snow does melt at first"
     );
     assert!(!v.plan.is_empty());
@@ -260,6 +258,60 @@ fn a_clear_by_time_pulls_a_pass_before_it() {
     // Without the deadline the only pass is at 15:00.
     assert!(v.plan.iter().any(|p| p.at <= at(11, 7)), "{:?}", v.plan);
     assert_eq!(v.plan.last().unwrap().at, at(11, 15));
+}
+
+#[test]
+fn snow_that_melts_just_after_the_window_is_left() {
+    // 6 cm, frozen for 42 h, then a warm rain that clears it about 3 h past the window.
+    let f = fixture(
+        |_| Some(6.0),
+        |rel, _| if rel >= 42 { rain(8.0, 2.0) } else { dry(-1.0) },
+    );
+    let v = assess(&f, now());
+    assert_well_formed(&v);
+    assert_eq!(v.verdict, VerdictKind::SkipItMelts, "{}", v.reason);
+    let melt_by = v.melt_by.unwrap();
+    assert!(hours_from_now(melt_by) > HORIZON_HOURS, "{melt_by}");
+}
+
+#[test]
+fn freezing_rain_on_bare_ground_is_ice_not_no_snow() {
+    // 8.4 mm of freezing rain: under 1 cm of glaze, but 8 kg/m² of ice.
+    let f = fixture(
+        |_| Some(0.0),
+        |rel, _| match rel {
+            2..=8 => rain(-1.0, 1.2),
+            _ => dry(-5.0),
+        },
+    );
+    let v = assess(&f, now());
+    assert_well_formed(&v);
+    assert!(!v.plan.is_empty(), "{:?}: {}", v.verdict, v.reason);
+    assert_eq!(v.plan[0].condition, Condition::Ice);
+    assert!(v.plan[0].depth_cm < 1.0);
+}
+
+#[test]
+fn settling_is_never_melting() {
+    // Light snow at -10 °C settles for two days and loses no weight.
+    let light = |cm: f64| {
+        fixture(
+            |_| Some(0.0),
+            move |rel, _| match rel {
+                1 => snow(-10.0, cm),
+                _ => dry(-10.0),
+            },
+        )
+    };
+    // 1.5 kg/m², 2 cm of fluff that settles to about 1 cm: it stays, so it is shovelled.
+    let v = assess(&light(1.0), now());
+    assert_well_formed(&v);
+    assert_ne!(v.verdict, VerdictKind::SkipItMelts, "{}", v.reason);
+    assert!(!v.plan.is_empty());
+    // 0.7 kg/m²: too little to shovel from the start, even when it is 1 cm deep.
+    let v = assess(&light(0.5), now());
+    assert_eq!(v.verdict, VerdictKind::NoSnow, "{}", v.reason);
+    assert!(v.hourly_projection[0].snow_depth_cm >= 0.9);
 }
 
 // --- Serialization ---

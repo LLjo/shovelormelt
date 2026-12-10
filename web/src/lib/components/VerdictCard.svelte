@@ -30,7 +30,7 @@
 	const third = $derived.by(() => {
 		if (verdict.verdict === 'skip_it_melts') {
 			return {
-				title: 'Melts below 1 cm',
+				title: 'Melted by',
 				value: verdict.melt_by === null ? '—' : dayClock(verdict.melt_by)
 			};
 		}

@@ -30,7 +30,7 @@ This creates `sensor.shovel_or_melt`. Its state is the verdict:
 
 | State | Meaning |
 | --- | --- |
-| `no_snow` | Under 1 cm for the next 48 hours. Nothing to shovel. |
+| `no_snow` | Too little to shovel for the next 48 hours: under about 1 cm of fresh snow or 1 mm of ice. |
 | `skip_it_melts` | There is snow, but it melts before shovelling pays off. `melt_by` says when. |
 | `shovel_now` | The first pass is now or within 2 hours. |
 | `shovel_later` | One pass, later. `plan` says when. |
@@ -40,9 +40,9 @@ The attributes are:
 
 | Attribute | Example | Meaning |
 | --- | --- | --- |
-| `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder"}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for a 50 m² driveway. |
+| `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder", "snow_stops": true}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for a 50 m² driveway. `snow_stops`: the snow stops at that time. |
 | `snow_condition_now` | `slush` | `powder`, `wet`, `slush`, `crust` or `ice`. `null` with no snow on the ground. |
-| `melt_by` | `2026-12-11T12:00:00+01:00` | For `skip_it_melts`: from this hour on, the snow stays below 1 cm. `null` otherwise. |
+| `melt_by` | `2026-12-11T13:00:00+01:00` | For `skip_it_melts`: from this hour on, too little is left to shovel. It can be more than 48 hours ahead. `null` otherwise. |
 | `confidence` | `0.77` | 0 to 1: how often the same plan wins when the forecast is a little off. |
 | `reason` | `Shovel tomorrow after 15:00, when the snow stops. …` | One to three sentences, ready for a notification. |
 | `current_snow_cm` | `10.0` | Snow on the ground now. |

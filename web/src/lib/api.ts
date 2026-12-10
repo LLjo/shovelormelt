@@ -1,123 +1,17 @@
 import { PUBLIC_API_BASE } from '$app/env/public';
 
-// Types mirror `api/openapi.json`; `api.test.ts` keeps the key lists in sync with it.
+import {
+	isErrorCode,
+	isForecast,
+	isRecord,
+	isVerdict,
+	type ErrorCode,
+	type Forecast,
+	type Verdict
+} from './schema.ts';
 
-export const VERDICT_KINDS = [
-	'no_snow',
-	'skip_it_melts',
-	'shovel_now',
-	'shovel_later',
-	'shovel_twice'
-] as const;
-export type VerdictKind = (typeof VERDICT_KINDS)[number];
-
-export const SNOW_CONDITIONS = ['powder', 'wet', 'slush', 'crust', 'ice'] as const;
-export type SnowCondition = (typeof SNOW_CONDITIONS)[number];
-
-export const ERROR_CODES = [
-	'invalid_coordinates',
-	'rate_limited',
-	'upstream_unavailable',
-	'upstream_invalid',
-	'forecast_stale',
-	'not_found',
-	'method_not_allowed'
-] as const;
-export type ErrorCode = (typeof ERROR_CODES)[number];
-
-/** One shovel pass. `expected_effort` is roughly minutes for a 50 m² driveway. */
-export interface PlannedPass {
-	at: string;
-	expected_effort: number;
-	depth_cm: number;
-	condition: SnowCondition;
-}
-
-/** A plan that lost. An empty `plan` means leaving the snow. */
-export interface Alternative {
-	plan: PlannedPass[];
-	expected_effort: number;
-}
-
-export interface Verdict {
-	latitude: number;
-	longitude: number;
-	generated_at: string;
-	verdict: VerdictKind;
-	plan: PlannedPass[];
-	snow_condition_now: SnowCondition | null;
-	alternatives: Alternative[];
-	melt_by: string | null;
-	confidence: number;
-	current_snow_cm: number;
-	new_snow_next_24h_cm: number;
-	reason: string;
-}
-
-export interface ProjectedHour {
-	time: string;
-	temperature_c: number;
-	snowfall_cm: number;
-	rain_mm: number;
-	melt_cm: number;
-	snow_depth_cm: number;
-	swe_kg_m2: number;
-	condition: SnowCondition | null;
-	shovel_effort: number;
-}
-
-export interface Forecast {
-	latitude: number;
-	longitude: number;
-	generated_at: string;
-	hourly_projection: ProjectedHour[];
-}
-
-export const VERDICT_KEYS = [
-	'latitude',
-	'longitude',
-	'generated_at',
-	'verdict',
-	'plan',
-	'snow_condition_now',
-	'alternatives',
-	'melt_by',
-	'confidence',
-	'current_snow_cm',
-	'new_snow_next_24h_cm',
-	'reason'
-] as const satisfies readonly (keyof Verdict)[];
-
-export const PROJECTED_HOUR_KEYS = [
-	'time',
-	'temperature_c',
-	'snowfall_cm',
-	'rain_mm',
-	'melt_cm',
-	'snow_depth_cm',
-	'swe_kg_m2',
-	'condition',
-	'shovel_effort'
-] as const satisfies readonly (keyof ProjectedHour)[];
-
-export const PLANNED_PASS_KEYS = [
-	'at',
-	'expected_effort',
-	'depth_cm',
-	'condition'
-] as const satisfies readonly (keyof PlannedPass)[];
-
-export const ALTERNATIVE_KEYS = [
-	'plan',
-	'expected_effort'
-] as const satisfies readonly (keyof Alternative)[];
-
-export const FORECAST_KEYS = [
-	'latitude',
-	'longitude',
-	'generated_at',
-	'hourly_projection'
-] as const satisfies readonly (keyof Forecast)[];
+// The API client. The shapes and their checks live in `schema.ts`, re-exported here.
+export * from './schema.ts';
 
 export type ApiFailure =
 	| {
@@ -147,89 +41,6 @@ export interface RequestOptions {
 }
 
 const TIMEOUT_MS = 10_000;
-
-export function isRecord(x: unknown): x is Record<string, unknown> {
-	return typeof x === 'object' && x !== null && !Array.isArray(x);
-}
-
-export function isFiniteNumber(x: unknown): x is number {
-	return typeof x === 'number' && Number.isFinite(x);
-}
-
-function isVerdictKind(x: unknown): x is VerdictKind {
-	return VERDICT_KINDS.some((k) => k === x);
-}
-
-function isErrorCode(x: unknown): x is ErrorCode {
-	return ERROR_CODES.some((k) => k === x);
-}
-
-function isSnowCondition(x: unknown): x is SnowCondition {
-	return SNOW_CONDITIONS.some((k) => k === x);
-}
-
-export function isPlannedPass(x: unknown): x is PlannedPass {
-	return (
-		isRecord(x) &&
-		typeof x.at === 'string' &&
-		isFiniteNumber(x.expected_effort) &&
-		isFiniteNumber(x.depth_cm) &&
-		isSnowCondition(x.condition)
-	);
-}
-
-function isPlan(x: unknown): x is PlannedPass[] {
-	return Array.isArray(x) && x.every(isPlannedPass);
-}
-
-export function isAlternative(x: unknown): x is Alternative {
-	return isRecord(x) && isPlan(x.plan) && isFiniteNumber(x.expected_effort);
-}
-
-export function isVerdict(x: unknown): x is Verdict {
-	return (
-		isRecord(x) &&
-		isFiniteNumber(x.latitude) &&
-		isFiniteNumber(x.longitude) &&
-		typeof x.generated_at === 'string' &&
-		isVerdictKind(x.verdict) &&
-		isPlan(x.plan) &&
-		(x.snow_condition_now === null || isSnowCondition(x.snow_condition_now)) &&
-		Array.isArray(x.alternatives) &&
-		x.alternatives.every(isAlternative) &&
-		(x.melt_by === null || typeof x.melt_by === 'string') &&
-		isFiniteNumber(x.confidence) &&
-		isFiniteNumber(x.current_snow_cm) &&
-		isFiniteNumber(x.new_snow_next_24h_cm) &&
-		typeof x.reason === 'string'
-	);
-}
-
-export function isProjectedHour(x: unknown): x is ProjectedHour {
-	return (
-		isRecord(x) &&
-		typeof x.time === 'string' &&
-		isFiniteNumber(x.temperature_c) &&
-		isFiniteNumber(x.snowfall_cm) &&
-		isFiniteNumber(x.rain_mm) &&
-		isFiniteNumber(x.melt_cm) &&
-		isFiniteNumber(x.snow_depth_cm) &&
-		isFiniteNumber(x.swe_kg_m2) &&
-		(x.condition === null || isSnowCondition(x.condition)) &&
-		isFiniteNumber(x.shovel_effort)
-	);
-}
-
-export function isForecast(x: unknown): x is Forecast {
-	return (
-		isRecord(x) &&
-		isFiniteNumber(x.latitude) &&
-		isFiniteNumber(x.longitude) &&
-		typeof x.generated_at === 'string' &&
-		Array.isArray(x.hourly_projection) &&
-		x.hourly_projection.every(isProjectedHour)
-	);
-}
 
 function parseRetryAfter(value: string | null): number | null {
 	if (value === null || !/^\d+$/.test(value.trim())) return null;

@@ -120,12 +120,18 @@ export function passClock(pass: PlannedPass, generatedAt: string): string {
 	return t && now && t.utcMs <= now.utcMs ? 'now' : relativeClock(pass.at, generatedAt);
 }
 
-/** `"now"` for the current hour, else `"after 15:00"`, `"tomorrow after 07:00"`. */
+/**
+ * `"now"` for the current hour, else `"at 22:00"` or `"tomorrow at 07:00"`; `"after 15:00"`
+ * when the snow stops then.
+ */
 function shovelWhen(pass: PlannedPass, generatedAt: string): string {
 	const clock = passClock(pass, generatedAt);
 	if (clock === 'now') return clock;
+	const word = pass.snow_stops ? 'after' : 'at';
 	const space = clock.lastIndexOf(' ');
-	return space < 0 ? `after ${clock}` : `${clock.slice(0, space)} after ${clock.slice(space + 1)}`;
+	return space < 0
+		? `${word} ${clock}`
+		: `${clock.slice(0, space)} ${word} ${clock.slice(space + 1)}`;
 }
 
 /** Pass times for a sentence: `"now, 15:00 and tomorrow 03:00"`; a day is named once. */
@@ -163,7 +169,7 @@ function meltHeadline(v: Verdict): Headline {
 	else day = weekday(local.weekday);
 	return {
 		title: `Skip it — melts by ${day}`,
-		detail: `Below 1 cm by ${dayClockAt(melt.utcMs, melt.offsetMinutes)}`
+		detail: `Melted by ${dayClockAt(melt.utcMs, melt.offsetMinutes)}`
 	};
 }
 

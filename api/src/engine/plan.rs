@@ -14,6 +14,7 @@ mod segments;
 
 use crate::snowpack::{HourWeather, Pack};
 
+use super::effort::without_snowfall;
 use super::ensemble::{perturb, MEMBERS};
 use segments::Tables;
 
@@ -112,24 +113,35 @@ pub struct Outcome {
     pub agreement: f64,
 }
 
-/// Searches the plans for `weather` (one entry per hour of the window) from `init`.
+/// Searches the plans for `weather` (one entry per hour of the window) from `init`. `tail`
+/// is the rest of the forecast after the window, for snow still there when it ends.
 /// `deadlines[k]` marks the states by which the snow should be cleared; it has one more
 /// entry than `weather`.
-pub fn search(init: &Pack, weather: &[HourWeather], deadlines: &[bool]) -> Outcome {
+pub fn search(
+    init: &Pack,
+    weather: &[HourWeather],
+    tail: &[HourWeather],
+    deadlines: &[bool],
+) -> Outcome {
     let n = weather.len() + 1;
     assert_eq!(deadlines.len(), n, "one deadline flag per state");
     let mut mean = Tables::zeros(n);
     let mut tables = Tables::zeros(n);
     let mut member_best = Vec::with_capacity(MEMBERS.len());
     let mut perturbed = Vec::with_capacity(weather.len());
+    let mut perturbed_tail = Vec::with_capacity(tail.len());
     for (i, m) in MEMBERS.iter().enumerate() {
         perturbed.clear();
         perturbed.extend(weather.iter().map(|w| perturb(w, m)));
-        tables.simulate(init, &perturbed, deadlines);
+        perturbed_tail.clear();
+        perturbed_tail.extend(tail.iter().map(|w| without_snowfall(&perturb(w, m))));
+        tables.simulate(init, &perturbed, &perturbed_tail, deadlines);
         if i == 0 {
-            // Passes are planned where the forecast as is has snow to clear.
+            // Passes are planned where the forecast as is has snow to clear, and leaving it
+            // all is a plan only if the forecast as is melts it.
             mean.init_ok.clone_from(&tables.init_ok);
             mean.fresh_ok.clone_from(&tables.fresh_ok);
+            mean.init_gone = tables.init_gone;
         }
         let (plan, _) = tables
             .cheapest(MAX_PASSES, true, |_| true)
@@ -140,8 +152,8 @@ pub fn search(init: &Pack, weather: &[HourWeather], deadlines: &[bool]) -> Outco
     mean.scale(1.0 / MEMBERS.len() as f64);
 
     let (plan, cost) = mean
-        .cheapest(MAX_PASSES, true, |_| true)
-        .expect("doing nothing is always a plan");
+        .cheapest(MAX_PASSES, mean.init_gone, |_| true)
+        .expect("a pass is possible wherever the snow stays");
     let best = mean.score(plan, cost);
     let agreeing = member_best.iter().filter(|p| p.similar(&plan)).count();
     Outcome {

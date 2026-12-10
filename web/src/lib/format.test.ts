@@ -78,7 +78,8 @@ const pass = (at: string): PlannedPass => ({
 	at,
 	expected_effort: 30,
 	depth_cm: 8,
-	condition: 'powder'
+	condition: 'powder',
+	snow_stops: true
 });
 
 describe('headline', () => {
@@ -104,6 +105,15 @@ describe('headline', () => {
 		expect(later('2026-12-12T09:00:00+01:00')).toBe('Shovel Sat after 09:00');
 		// 23:30Z is already Friday 00:30 at +01:00, so Friday 15:00 is today.
 		expect(later('2026-12-11T15:00:00+01:00', '2026-12-10T23:30:00Z')).toBe('Shovel after 15:00');
+		// "after" only when the snow stops then.
+		const at22 = { ...pass('2026-12-10T22:00:00+01:00'), snow_stops: false };
+		expect(headline({ ...base, verdict: 'shovel_later', plan: [at22] }).title).toBe(
+			'Shovel at 22:00'
+		);
+		const tomorrow = { ...pass('2026-12-11T07:00:00+01:00'), snow_stops: false };
+		expect(headline({ ...base, verdict: 'shovel_later', plan: [tomorrow] }).title).toBe(
+			'Shovel tomorrow at 07:00'
+		);
 	});
 
 	it('shovel_twice lists the passes', () => {
@@ -124,7 +134,7 @@ describe('headline', () => {
 			headline({ ...base, verdict: 'skip_it_melts', melt_by, generated_at });
 		expect(skip('2026-12-10T23:00:00+01:00')).toEqual({
 			title: 'Skip it — melts by tonight',
-			detail: 'Below 1 cm by Thu 23:00'
+			detail: 'Melted by Thu 23:00'
 		});
 		expect(skip('2026-12-10T15:00:00+01:00').title).toBe('Skip it — melts by today');
 		// Just past midnight still reads as tonight.

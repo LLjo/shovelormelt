@@ -4,14 +4,15 @@
 use crate::snowpack::{HourWeather, Pack};
 
 use super::super::effort::{
-    clear_effort, left_over, nuisance, worth_clearing, DEADLINE_PENALTY_MIN,
+    left_over, nuisance, pass_effort, pass_possible, worth_clearing, LeftOver, DEADLINE_PENALTY_MIN,
 };
 use super::{Plan, Scored};
 
 /// Segment costs for one forecast, or their mean over the ensemble. `n` states: 0..n.
 /// `init_*` start from the current pack at state 0; `fresh_*[s * n + e]` start from bare
 /// ground at state `s`. `*_pass[e]`: snow lying until `e`, then a pass at `e`. `*_stay`: no
-/// more passes. `*_ok[e]`: there is enough snow at `e` to plan a pass.
+/// more passes. `*_ok[e]`: there is enough snow or ice at `e` to plan a pass on. `init_gone`: with no
+/// passes at all, the snow is gone by the end of the forecast.
 #[derive(Debug, Clone)]
 pub(super) struct Tables {
     pub(super) n: usize,
@@ -20,6 +21,7 @@ pub(super) struct Tables {
     pub(super) init_ok: Vec<bool>,
     pub(super) init_stay: f64,
     pub(super) init_left: f64,
+    pub(super) init_gone: bool,
     pub(super) fresh_pass: Vec<f64>,
     pub(super) fresh_effort: Vec<f64>,
     pub(super) fresh_ok: Vec<bool>,
@@ -36,6 +38,7 @@ impl Tables {
             init_ok: vec![false; n],
             init_stay: 0.0,
             init_left: 0.0,
+            init_gone: true,
             fresh_pass: vec![0.0; n * n],
             fresh_effort: vec![0.0; n * n],
             fresh_ok: vec![false; n * n],
@@ -44,15 +47,24 @@ impl Tables {
         }
     }
 
-    /// Fills the tables by simulating `weather` (one entry per hour) from `init`.
-    pub(super) fn simulate(&mut self, init: &Pack, weather: &[HourWeather], deadlines: &[bool]) {
+    /// Fills the tables by simulating `weather` (one entry per hour of the window) from `init`.
+    /// `tail` is the rest of the forecast, without snowfall, for what is left at the end.
+    pub(super) fn simulate(
+        &mut self,
+        init: &Pack,
+        weather: &[HourWeather],
+        tail: &[HourWeather],
+        deadlines: &[bool],
+    ) {
         let n = self.n;
         let mut init_row = Row {
             pass: &mut self.init_pass,
             effort: &mut self.init_effort,
             ok: &mut self.init_ok,
         };
-        (self.init_stay, self.init_left) = init_row.fill(*init, 0, true, weather, deadlines);
+        let left;
+        (self.init_stay, left) = init_row.fill(*init, 0, true, weather, tail, deadlines);
+        (self.init_left, self.init_gone) = (left.effort, left.gone);
         for s in 0..n {
             let r = s * n..(s + 1) * n;
             let mut row = Row {
@@ -60,12 +72,13 @@ impl Tables {
                 effort: &mut self.fresh_effort[r.clone()],
                 ok: &mut self.fresh_ok[r],
             };
-            (self.fresh_stay[s], self.fresh_left[s]) =
-                row.fill(Pack::EMPTY, s, false, weather, deadlines);
+            let left;
+            (self.fresh_stay[s], left) = row.fill(Pack::EMPTY, s, false, weather, tail, deadlines);
+            self.fresh_left[s] = left.effort;
         }
     }
 
-    /// Adds `other`'s costs and efforts to these, `ok` aside.
+    /// Adds `other`'s costs and efforts to these, `ok` and `init_gone` aside.
     pub(super) fn add(&mut self, other: &Tables) {
         let add = |a: &mut [f64], b: &[f64]| a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
         add(&mut self.init_pass, &other.init_pass);
@@ -173,15 +186,16 @@ struct Row<'a> {
 
 impl Row<'_> {
     /// Simulates from `pack` at state `s` to the end. A pass at `s` itself is only possible
-    /// when `own_start`. Returns the cost of never passing, and the effort left at the end.
+    /// when `own_start`. Returns the cost of never passing, and what is left at the end.
     fn fill(
         &mut self,
         mut pack: Pack,
         s: usize,
         own_start: bool,
         weather: &[HourWeather],
+        tail: &[HourWeather],
         deadlines: &[bool],
-    ) -> (f64, f64) {
+    ) -> (f64, LeftOver) {
         // Nuisance and missed deadlines so far.
         let mut lying = 0.0;
         for e in s..=weather.len() {
@@ -190,16 +204,17 @@ impl Row<'_> {
                 lying += nuisance(&pack);
             }
             if e > s || own_start {
-                let effort = clear_effort(&pack);
+                let effort = pass_effort(&pack);
                 self.pass[e] = lying + effort;
                 self.effort[e] = effort;
-                self.ok[e] = worth_clearing(&pack);
+                self.ok[e] = pass_possible(&pack);
             }
             // A pass at a deadline is in time; snow still there after it is not.
             if deadlines[e] && worth_clearing(&pack) {
                 lying += DEADLINE_PENALTY_MIN;
             }
         }
-        (lying + left_over(&pack), clear_effort(&pack))
+        let left = left_over(&pack, tail);
+        (lying + left.cost, left)
     }
 }

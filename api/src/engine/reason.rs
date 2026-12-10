@@ -3,11 +3,12 @@
 use chrono::NaiveDateTime;
 
 use super::plan::Contrast;
-use super::CLEAR_DEPTH_CM;
 use crate::snowpack::{Condition, MeltDrivers};
 
 /// A pass "comes after the snow stops" when this many hours after it stay dry.
 pub const SNOW_STOP_HOURS: usize = 6;
+/// Snowfall, or a difference in depth, worth mentioning in a sentence.
+const NOTABLE_CM: f64 = 1.0;
 
 /// The forecast, as the explanations need it. Times are local.
 pub struct Facts {
@@ -21,7 +22,7 @@ pub struct Facts {
     pub hours: i64,
     /// Warmest hour in the horizon; -inf when it has none.
     pub max_temp_c: f64,
-    /// From this time on the snow stays below the clearing depth, if it does in the horizon.
+    /// From this time on there is too little left to shovel, if the forecast melts it.
     pub clear_from: Option<NaiveDateTime>,
     /// What melts the snow until it is gone (or the horizon ends).
     pub melted: MeltDrivers,
@@ -47,8 +48,9 @@ pub struct PlanFacts {
     pub passes: Vec<PassFacts>,
     /// All its shovelling.
     pub effort: f64,
-    /// What is still on the ground when the horizon ends.
+    /// What is still on the ground when the horizon ends, and whether it is worth clearing.
     pub left_cm: f64,
+    pub left: bool,
     pub left_condition: Option<Condition>,
 }
 
@@ -124,14 +126,14 @@ fn turns_into(to: Condition) -> &'static str {
 
 /// `"5 cm on the ground, with 3 cm more falling in the next 24 h"`, or what is coming.
 fn snow_now(f: &Facts) -> String {
-    let more = if f.new_snow_cm >= CLEAR_DEPTH_CM {
+    let more = if f.new_snow_cm >= NOTABLE_CM {
         format!(", with {} more falling in the next 24 h", cm(f.new_snow_cm))
     } else {
         String::new()
     };
     if f.current_cm >= 0.5 {
         format!("{} on the ground{more}", cm(f.current_cm))
-    } else if f.new_snow_cm >= CLEAR_DEPTH_CM {
+    } else if f.new_snow_cm >= NOTABLE_CM {
         format!("{} of snow on the way in the next 24 h", cm(f.new_snow_cm))
     } else {
         format!("Up to {} of snow on the way", cm(f.peak_cm))
@@ -160,14 +162,9 @@ pub fn no_snow(f: &Facts) -> String {
     if f.peak_cm < 0.05 {
         format!("No snow on the ground and none expected in {ahead}.")
     } else if f.current_cm < 0.05 {
-        format!(
-            "No snow on the ground, and what falls in {ahead} stays under {CLEAR_DEPTH_CM:.0} cm."
-        )
+        format!("No snow on the ground, and what falls in {ahead} is too little to shovel.")
     } else {
-        format!(
-            "Under {CLEAR_DEPTH_CM:.0} cm of snow on the ground for {ahead}; nothing worth \
-             shovelling."
-        )
+        format!("Too little snow to shovel on the ground for {ahead}.")
     }
 }
 
@@ -194,10 +191,7 @@ pub fn skip(f: &Facts) -> String {
         .clear_from
         .map(|t| format!(" by {}", until(t, f.now)))
         .unwrap_or_default();
-    let mut s = format!(
-        "{}. {causes} should melt it below {CLEAR_DEPTH_CM:.0} cm{by}, so leave it.",
-        snow_now(f)
-    );
+    let mut s = format!("{}. {causes} should melt it{by}, so leave it.", snow_now(f));
     if f.peak_effort > 0.0 {
         s += &format!(
             " That saves up to {} of shovelling.",
@@ -207,28 +201,43 @@ pub fn skip(f: &Facts) -> String {
     s
 }
 
+/// When each pass is: `["at 21:00", "tomorrow after 15:00"]`. A later pass names its day
+/// only when it differs from the pass before.
+fn pass_times(passes: &[PassFacts], now: NaiveDateTime) -> Vec<String> {
+    passes
+        .iter()
+        .enumerate()
+        .map(|(i, p)| match i {
+            0 => when(p, now),
+            _ => when_after(p, passes[i - 1].at, p.at.format("%a ").to_string()),
+        })
+        .collect()
+}
+
+/// `"at 21:00"`, `"at 21:00 and again Fri after 15:00"`, `"at 21:00, 03:00 and 09:00"`.
+fn joined(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and again {second}"),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// The best plan shovels: when, and the contrast that explains it.
 pub fn shovel(f: &Facts, plan: &PlanFacts, contrast: Option<&(Contrast, PlanFacts)>) -> String {
-    let mut parts = Vec::new();
-    for (i, p) in plan.passes.iter().enumerate() {
-        let mut part = match i {
-            0 => when(p, f.now),
-            _ => {
-                let previous = plan.passes[i - 1].at;
-                when_after(p, previous, p.at.format("%a ").to_string())
-            }
-        };
+    let mut parts = pass_times(&plan.passes, f.now);
+    for (i, (p, part)) in plan.passes.iter().zip(&mut parts).enumerate() {
         if p.snow_stops {
-            part += ", when the snow stops";
+            *part += ", when the snow stops";
         } else if let Some((Contrast::Wait, r)) = contrast.filter(|_| i == 0) {
             let later = r.passes.first().map_or(p.condition, |r| r.condition);
             if later >= Condition::Crust && p.condition < Condition::Crust {
-                part += ", before it freezes";
+                *part += ", before it freezes";
             } else if p.condition == Condition::Powder && later > Condition::Powder {
-                part += ", while it is still powder";
+                *part += ", while it is still powder";
             }
         }
-        parts.push(part);
     }
     let what = match parts.as_slice() {
         [] => String::new(),
@@ -244,10 +253,11 @@ pub fn shovel(f: &Facts, plan: &PlanFacts, contrast: Option<&(Contrast, PlanFact
         Some((c, r)) => format!("{what} {}", why_not(f, plan, *c, r)),
         None => what,
     };
-    if plan.left_cm >= CLEAR_DEPTH_CM {
+    if plan.left {
         s += &format!(
-            " Even so, about {} is still on the ground when the forecast ends.",
-            cm(plan.left_cm)
+            " Even so, about {} is still on the ground in {} h.",
+            cm(plan.left_cm),
+            f.hours
         );
     }
     s
@@ -263,7 +273,7 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
         Contrast::Wait => {
             let because = if r1.condition > w1.condition {
                 format!(", because it {} by then", turns_into(r1.condition))
-            } else if r1.depth_cm >= w1.depth_cm + CLEAR_DEPTH_CM {
+            } else if r1.depth_cm >= w1.depth_cm + NOTABLE_CM {
                 ", because more snow falls on top".to_string()
             } else {
                 String::new()
@@ -275,7 +285,7 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
             }
         }
         Contrast::Sooner => {
-            let early = format!("Shovelling {}", when(r1, f.now));
+            let early = format!("Shovelling {}", joined(&pass_times(&r.passes, f.now)));
             match (effort, w1.snow_stops) {
                 (Some(e), true) => format!(
                     "{early} means {e}, as snow keeps falling until {}.",
@@ -317,7 +327,7 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
 
 /// Why not leave it: what is still there when the horizon ends, or that melting takes too long.
 fn leave(f: &Facts, r: &PlanFacts) -> String {
-    if r.left_cm >= CLEAR_DEPTH_CM {
+    if r.left && f.clear_from.is_none() {
         let kind = match r.left_condition {
             Some(c) if c >= Condition::Crust => format!(" of {}", c.noun()),
             _ => String::new(),

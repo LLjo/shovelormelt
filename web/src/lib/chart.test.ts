@@ -101,7 +101,7 @@ describe('depthChart', () => {
 	it('summarises for screen readers', () => {
 		const h = hours(48, melting);
 		expect(depthChart(h, iso(START + 9 * 3_600_000))?.summary).toBe(
-			'Snow depth over the next 48 hours: from 5 cm to 0 cm, below 1 cm from Thu 23:00.'
+			'Snow depth over the next 48 hours: from 5 cm to 0 cm, melted by Thu 23:00.'
 		);
 		expect(depthChart(h, null)?.summary).toBe(
 			'Snow depth over the next 48 hours: from 5 cm to 0 cm.'
@@ -147,7 +147,8 @@ describe('depthChart', () => {
 			at: iso(START + i * 3_600_000),
 			expected_effort: 20,
 			depth_cm: 3,
-			condition: 'powder' as const
+			condition: 'powder' as const,
+			snow_stops: false
 		});
 		const c = depthChart(h, null, 5, { plan: [pass(-1), pass(9), pass(60)] });
 		// The pass now sits on "now"; the one beyond the window is dropped.

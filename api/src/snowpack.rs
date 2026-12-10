@@ -150,6 +150,12 @@ impl Pack {
         self.layers().iter().fold(0.0, |m, l| m + l.mass_kg_m2())
     }
 
+    /// Snow and ice alone, without the liquid water in them, kg/m². Settling leaves it as it
+    /// is; only melting lowers it.
+    pub fn frozen_kg_m2(&self) -> f64 {
+        self.layers().iter().fold(0.0, |m, l| m + l.frozen_kg_m2)
+    }
+
     pub fn albedo(&self) -> f64 {
         self.albedo
     }

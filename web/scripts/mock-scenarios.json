@@ -601,13 +601,15 @@
                 "at": "2026-12-11T09:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 36.85,
-                "expected_effort": 88.49
+                "expected_effort": 88.49,
+                "snow_stops": false
               },
               {
                 "at": "2026-12-12T00:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 36.85,
-                "expected_effort": 88.49
+                "expected_effort": 88.49,
+                "snow_stops": true
               }
             ]
           },
@@ -618,25 +620,29 @@
                 "at": "2026-12-11T00:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 15.56,
-                "expected_effort": 34.84
+                "expected_effort": 34.84,
+                "snow_stops": false
               },
               {
                 "at": "2026-12-11T08:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 20.48,
-                "expected_effort": 44.4
+                "expected_effort": 44.4,
+                "snow_stops": false
               },
               {
                 "at": "2026-12-11T16:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 20.48,
-                "expected_effort": 44.4
+                "expected_effort": 44.4,
+                "snow_stops": false
               },
               {
                 "at": "2026-12-12T00:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 20.48,
-                "expected_effort": 44.4
+                "expected_effort": 44.4,
+                "snow_stops": true
               }
             ]
           }
@@ -653,19 +659,22 @@
             "at": "2026-12-11T04:00:00+01:00",
             "condition": "powder",
             "depth_cm": 25.29,
-            "expected_effort": 55.34
+            "expected_effort": 55.34,
+            "snow_stops": false
           },
           {
             "at": "2026-12-11T14:00:00+01:00",
             "condition": "powder",
             "depth_cm": 25.29,
-            "expected_effort": 55.34
+            "expected_effort": 55.34,
+            "snow_stops": false
           },
           {
             "at": "2026-12-12T00:00:00+01:00",
             "condition": "powder",
             "depth_cm": 25.29,
-            "expected_effort": 55.34
+            "expected_effort": 55.34,
+            "snow_stops": true
           }
         ],
         "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
@@ -868,7 +877,7 @@
             "condition": "slush",
             "melt_cm": 0.86,
             "rain_mm": 1.0,
-            "shovel_effort": 0.0,
+            "shovel_effort": 26.1,
             "snow_depth_cm": 0.95,
             "snowfall_cm": 0.0,
             "swe_kg_m2": 4.3,
@@ -1267,24 +1276,26 @@
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 11.46,
+            "expected_effort": 16.72,
             "plan": [
               {
                 "at": "2026-12-10T19:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 1.38,
-                "expected_effort": 11.46
+                "expected_effort": 16.72,
+                "snow_stops": false
               }
             ]
           },
           {
-            "expected_effort": 17.95,
+            "expected_effort": 22.68,
             "plan": [
               {
-                "at": "2026-12-11T11:00:00+01:00",
+                "at": "2026-12-11T12:00:00+01:00",
                 "condition": "slush",
-                "depth_cm": 1.83,
-                "expected_effort": 17.95
+                "depth_cm": 0.95,
+                "expected_effort": 22.68,
+                "snow_stops": false
               }
             ]
           }
@@ -1294,10 +1305,10 @@
         "generated_at": "2026-12-10T17:00:00Z",
         "latitude": 59.33,
         "longitude": 18.07,
-        "melt_by": "2026-12-11T12:00:00+01:00",
+        "melt_by": "2026-12-11T13:00:00+01:00",
         "new_snow_next_24h_cm": 6.0,
         "plan": [],
-        "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it below 1 cm by tomorrow 12:00, so leave it. That saves up to about 35 min of shovelling.",
+        "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it. That saves up to about 35 min of shovelling.",
         "snow_condition_now": null,
         "verdict": "skip_it_melts"
       }
@@ -2508,7 +2519,8 @@
                 "at": "2026-12-11T06:00:00+01:00",
                 "condition": "wet",
                 "depth_cm": 12.59,
-                "expected_effort": 45.4
+                "expected_effort": 45.4,
+                "snow_stops": false
               }
             ]
           },
@@ -2529,7 +2541,8 @@
             "at": "2026-12-10T18:00:00+01:00",
             "condition": "powder",
             "depth_cm": 15.0,
-            "expected_effort": 34.87
+            "expected_effort": 34.87,
+            "snow_stops": false
           }
         ],
         "reason": "Shovel now, while it is still powder. Waiting until tomorrow 06:00 means 30% more effort, because it gets wet and heavy by then.",
@@ -3137,13 +3150,15 @@
                 "at": "2026-12-10T22:00:00+01:00",
                 "condition": "crust",
                 "depth_cm": 15.26,
-                "expected_effort": 182.3
+                "expected_effort": 182.3,
+                "snow_stops": false
               },
               {
                 "at": "2026-12-11T00:00:00+01:00",
                 "condition": "powder",
                 "depth_cm": 2.74,
-                "expected_effort": 18.75
+                "expected_effort": 18.75,
+                "snow_stops": true
               }
             ]
           },
@@ -3154,7 +3169,8 @@
                 "at": "2026-12-10T18:00:00+01:00",
                 "condition": "slush",
                 "depth_cm": 10.0,
-                "expected_effort": 97.12
+                "expected_effort": 97.12,
+                "snow_stops": false
               }
             ]
           }
@@ -3171,13 +3187,15 @@
             "at": "2026-12-10T18:00:00+01:00",
             "condition": "slush",
             "depth_cm": 10.0,
-            "expected_effort": 97.12
+            "expected_effort": 97.12,
+            "snow_stops": false
           },
           {
             "at": "2026-12-11T00:00:00+01:00",
             "condition": "powder",
             "depth_cm": 8.08,
-            "expected_effort": 28.48
+            "expected_effort": 28.48,
+            "snow_stops": true
           }
         ],
         "reason": "Shovel now, before it freezes, and again Fri after 00:00, when the snow stops. Waiting until 22:00 means 1.6× the effort, because it freezes into a crust by then.",
@@ -3215,7 +3233,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 15.89,
+            "shovel_effort": 0.0,
             "snow_depth_cm": 1.01,
             "snowfall_cm": 0.6,
             "swe_kg_m2": 0.86,
@@ -3779,19 +3797,21 @@
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 47.93,
+            "expected_effort": 51.46,
             "plan": [
               {
-                "at": "2026-12-10T21:00:00+01:00",
+                "at": "2026-12-11T05:00:00+01:00",
                 "condition": "powder",
-                "depth_cm": 1.01,
-                "expected_effort": 8.64
+                "depth_cm": 8.64,
+                "expected_effort": 25.04,
+                "snow_stops": false
               },
               {
                 "at": "2026-12-11T15:00:00+01:00",
                 "condition": "powder",
-                "depth_cm": 16.48,
-                "expected_effort": 39.29
+                "depth_cm": 9.55,
+                "expected_effort": 26.42,
+                "snow_stops": true
               }
             ]
           },
@@ -3812,10 +3832,11 @@
             "at": "2026-12-11T15:00:00+01:00",
             "condition": "powder",
             "depth_cm": 17.31,
-            "expected_effort": 41.11
+            "expected_effort": 41.11,
+            "snow_stops": true
           }
         ],
-        "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling at 21:00 means 17% more effort, as snow keeps falling until tomorrow 15:00.",
+        "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00.",
         "snow_condition_now": null,
         "verdict": "shovel_later"
       }
@@ -4430,7 +4451,8 @@
             "at": "2026-12-10T18:00:00+01:00",
             "condition": "powder",
             "depth_cm": 10.0,
-            "expected_effort": 64.63
+            "expected_effort": 64.63,
+            "snow_stops": false
           }
         ],
         "reason": "Shovel now. It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h.",
@@ -5032,22 +5054,23 @@
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 34.18,
+            "expected_effort": 40.3,
             "plan": [
               {
                 "at": "2026-12-11T03:00:00+01:00",
                 "condition": "crust",
                 "depth_cm": 5.89,
-                "expected_effort": 34.18
+                "expected_effort": 40.3,
+                "snow_stops": false
               }
             ]
           },
           {
-            "expected_effort": 34.0,
+            "expected_effort": 38.97,
             "plan": []
           }
         ],
-        "confidence": 0.77,
+        "confidence": 0.92,
         "current_snow_cm": 0.0,
         "generated_at": "2026-12-10T17:00:00Z",
         "latitude": 59.33,
@@ -5059,7 +5082,8 @@
             "at": "2026-12-10T22:00:00+01:00",
             "condition": "wet",
             "depth_cm": 6.16,
-            "expected_effort": 23.05
+            "expected_effort": 27.37,
+            "snow_stops": true
           }
         ],
         "reason": "Shovel after 22:00, when the snow stops. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then.",

@@ -212,7 +212,7 @@
           "verdict": {
             "type": "string",
             "enum": ["no_snow", "skip_it_melts", "shovel_now", "shovel_later", "shovel_twice"],
-            "description": "The plan in one word. `no_snow`: under 1 cm for the next 48 h. `skip_it_melts`: there is snow, and the cheapest plan is to leave it because it melts (see `melt_by`). `shovel_now`: the first pass is within 2 hours. `shovel_later`: one pass, later. `shovel_twice`: two or more passes, the first one later than 2 hours from now."
+            "description": "The plan in one word. `no_snow`: too little snow or ice to shovel for the next 48 h (under 1 kg/m² of frozen water: about 1 cm of fresh snow or 1 mm of ice). `skip_it_melts`: there is enough to shovel, and the cheapest plan is to leave it because it melts before the forecast ends (see `melt_by`). `shovel_now`: the first pass is within 2 hours. `shovel_later`: one pass, later. `shovel_twice`: two or more passes, the first one later than 2 hours from now."
           },
           "plan": {
             "type": "array",
@@ -233,7 +233,7 @@
           "melt_by": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "For `skip_it_melts`: from this hour on, the snow stays below 1 cm. Null otherwise."
+            "description": "For `skip_it_melts`: from this hour on, too little is left to shovel. It can lie after the 48 h horizon, within the forecast. Null otherwise."
           },
           "confidence": {
             "type": "number",
@@ -251,18 +251,18 @@
           "generated_at": "2026-12-10T17:00:00Z",
           "verdict": "shovel_later",
           "plan": [
-            { "at": "2026-12-10T22:00:00+01:00", "expected_effort": 23.05, "depth_cm": 6.16, "condition": "wet" }
+            { "at": "2026-12-10T22:00:00+01:00", "expected_effort": 27.37, "depth_cm": 6.16, "condition": "wet", "snow_stops": true }
           ],
           "snow_condition_now": null,
           "alternatives": [
             {
-              "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 34.18, "depth_cm": 5.89, "condition": "crust" }],
-              "expected_effort": 34.18
+              "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 40.3, "depth_cm": 5.89, "condition": "crust", "snow_stops": false }],
+              "expected_effort": 40.3
             },
-            { "plan": [], "expected_effort": 34.0 }
+            { "plan": [], "expected_effort": 38.97 }
           ],
           "melt_by": null,
-          "confidence": 0.77,
+          "confidence": 0.92,
           "current_snow_cm": 0.0,
           "new_snow_next_24h_cm": 6.0,
           "reason": "Shovel after 22:00, when the snow stops. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
@@ -271,12 +271,13 @@
       "PlannedPass": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["at", "expected_effort", "depth_cm", "condition"],
+        "required": ["at", "expected_effort", "depth_cm", "condition", "snow_stops"],
         "properties": {
           "at": { "type": "string", "format": "date-time", "description": "When to shovel, on the hour, with the location's UTC offset. The current hour means now." },
           "expected_effort": { "type": "number", "minimum": 0, "description": "Roughly minutes of work for a 50 m² driveway. Only comparisons between plans are meaningful." },
-          "depth_cm": { "type": "number", "minimum": 0, "description": "Snow depth to clear." },
-          "condition": { "$ref": "#/components/schemas/SnowCondition" }
+          "depth_cm": { "type": "number", "minimum": 0, "description": "Snow depth to clear. Ice and wet snow can be worth clearing under 1 cm." },
+          "condition": { "$ref": "#/components/schemas/SnowCondition" },
+          "snow_stops": { "type": "boolean", "description": "It snows until this time and stays dry for at least 6 hours after it: shovel after the snow stops." }
         }
       },
       "Alternative": {
@@ -339,7 +340,7 @@
             "anyOf": [{ "$ref": "#/components/schemas/SnowCondition" }, { "type": "null" }],
             "description": "What the snow is like. Null when there is none."
           },
-          "shovel_effort": { "type": "number", "minimum": 0, "description": "The effort to clear it at this hour, as in `PlannedPass.expected_effort`. 0 under 1 cm." }
+          "shovel_effort": { "type": "number", "minimum": 0, "description": "The effort to clear it at this hour, as in `PlannedPass.expected_effort`. 0 when there is too little to shovel." }
         }
       },
       "Health": {

@@ -204,14 +204,62 @@ pub fn all() -> Vec<(&'static str, Forecast)> {
     ]
 }
 
-/// `f` with every hour's snowfall times `k`.
+/// `f` with the snowfall of every hour after [`now`] times `k`. The past stays as it was: it
+/// is what the snow on the ground now came from.
 pub fn scaled_snowfall(f: &Forecast, k: f64) -> Forecast {
     let mut f = f.clone();
-    for h in &mut f.hours {
+    for h in f.hours.iter_mut().filter(|h| h.time > local(10, 18)) {
         h.precipitation_mm += h.snowfall_cm * (k - 1.0) / 0.7;
         h.snowfall_cm *= k;
     }
     f
+}
+
+/// A forecast made of random spells of 6 to 18 hours, each dry, snowy or rainy at a random
+/// temperature from -8 to +6 °C, over a random depth now. The same `seed` gives the same
+/// forecast.
+pub fn random_forecast(seed: u64) -> Forecast {
+    // A linear congruential generator: enough for test data, and no dependency.
+    let mut state = seed;
+    let mut next = move || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut spells = Vec::new();
+    let mut start = -42;
+    while start < 60 {
+        let end = start + 6 + (next() * 12.0) as i64;
+        let (temp, kind, amount) = (-8.0 + next() * 14.0, next(), next());
+        spells.push((start, end, temp, kind, amount));
+        start = end;
+    }
+    let depth = if next() < 0.5 {
+        0.0
+    } else {
+        (next() * 20.0).round()
+    };
+    fixture(
+        move |_| Some(depth),
+        move |rel, t| {
+            let &(_, _, temp, kind, amount) = spells
+                .iter()
+                .find(|s| rel >= s.0 && rel < s.1)
+                .expect("the spells cover the forecast");
+            let w = if kind < 0.4 {
+                snow(temp, amount * 1.5)
+            } else if kind < 0.55 {
+                rain(temp, amount * 2.0)
+            } else {
+                dry(temp)
+            };
+            W {
+                sun: sun_at(t, 250.0),
+                ..w
+            }
+        },
+    )
 }
 
 /// `f` with every hour `dt` °C warmer (colder when negative).
