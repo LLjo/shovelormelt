@@ -20,13 +20,14 @@
 //! flurries stop too costs about the same ([`LATER_WITHIN`]).
 
 mod segments;
+mod snowfall;
 
 use crate::snowpack::{HourWeather, Pack};
 
 use super::effort::without_snowfall;
 use super::ensemble::{perturb, weights, MEMBERS};
-use super::TRACE_KG_M2;
 use segments::Tables;
+pub use snowfall::{snowing, spells, StillFalling};
 
 /// Most passes in a plan. More than two is already rare: the overhead of a pass rules it out
 /// unless a lot of snow falls.
@@ -177,49 +178,6 @@ pub fn search(
     }
 }
 
-/// What is still to fall after a state, in the forecast as is, of snow that stops later in
-/// the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StillFalling {
-    /// Nothing: the next [`SNOW_STOP_HOURS`] are dry, or the snow goes on past the window and
-    /// has no stop to wait for.
-    Nothing,
-    /// Less than a trace ([`TRACE_KG_M2`]) until it stops: flurries, worth waiting for only
-    /// when that costs about the same ([`LATER_WITHIN`]).
-    Flurries,
-    /// A trace or more until it stops: a pass now pays for clearing what falls after it.
-    Snow,
-}
-
-/// Per state, what is still to fall. Snow is falling at a state when the forecast as is has
-/// snowfall in the [`SNOW_STOP_HOURS`] after it (the tail included), and it stops at the
-/// first later state where it is not.
-pub fn snowing(weather: &[HourWeather], tail: &[HourWeather]) -> Vec<StillFalling> {
-    let falls: Vec<f64> = weather
-        .iter()
-        .chain(tail)
-        .map(|w| w.snowfall_kg_m2.max(0.0))
-        .collect();
-    let falling = |k: usize| {
-        falls[k..(k + SNOW_STOP_HOURS).min(falls.len())]
-            .iter()
-            .any(|&s| s > 0.0)
-    };
-    let mut still = vec![StillFalling::Nothing; weather.len() + 1];
-    let mut start = 0;
-    for stop in (0..=weather.len()).filter(|&k| !falling(k)) {
-        for k in start..stop {
-            still[k] = if falls[k..stop].iter().sum::<f64>() >= TRACE_KG_M2 {
-                StillFalling::Snow
-            } else {
-                StillFalling::Flurries
-            };
-        }
-        start = stop + 1;
-    }
-    still
-}
-
 /// The segment tables averaged over the ensemble, each member weighted by how likely it is,
 /// and the plan each member would choose on its own. Passes in alternatives go where the
 /// forecast as is has more than a trace of snow (`ok`).
@@ -355,17 +313,29 @@ pub fn replay_ensemble(init: &Pack, weather: &[HourWeather], plan: &Plan) -> Vec
 
 /// The pack along `plan` in `weather` as is: just before each pass, and at the end.
 pub fn replay(init: &Pack, weather: &[HourWeather], plan: &Plan) -> (Vec<Pack>, Pack) {
+    let path = path(init, weather, plan);
+    let before = plan.hours().iter().map(|&k| path[k]).collect();
+    let end = match plan.hours().last() {
+        Some(&k) if k == weather.len() => Pack::EMPTY,
+        _ => path[weather.len()],
+    };
+    (before, end)
+}
+
+/// The pack at every state along `plan` in `weather` as is, before a pass at that state: one
+/// more entry than `weather`.
+pub fn path(init: &Pack, weather: &[HourWeather], plan: &Plan) -> Vec<Pack> {
     let mut pack = *init;
-    let mut before = Vec::with_capacity(plan.hours().len());
+    let mut states = Vec::with_capacity(weather.len() + 1);
     let mut passes = plan.hours().iter().peekable();
     for k in 0..=weather.len() {
         if k > 0 {
             pack.step(&weather[k - 1]);
         }
+        states.push(pack);
         if passes.next_if_eq(&&k).is_some() {
-            before.push(pack);
             pack = Pack::EMPTY;
         }
     }
-    (before, pack)
+    states
 }

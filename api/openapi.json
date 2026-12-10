@@ -213,6 +213,7 @@
           "snow_condition_now",
           "alternatives",
           "melt_by",
+          "snowfall",
           "confidence",
           "current_snow_cm",
           "new_snow_next_24h_cm",
@@ -249,6 +250,11 @@
             "format": "date-time",
             "description": "For `skip_it_melts`: from this hour on, too little is left to clear (under about 3 cm of fresh powder or 1 mm of ice). It can lie after the 48 h horizon, within the forecast. Null otherwise."
           },
+          "snowfall": {
+            "type": "array",
+            "description": "The snow that starts falling in the next 48 h, spell by spell, in order, as the plan waits for it to stop. Empty when none does.",
+            "items": { "$ref": "#/components/schemas/Snowfall" }
+          },
           "confidence": {
             "type": "number",
             "minimum": 0,
@@ -281,11 +287,26 @@
             { "plan": [], "expected_effort": 46.75 }
           ],
           "melt_by": null,
+          "snowfall": [
+            { "from": "2026-12-10T18:00:00+01:00", "until": "2026-12-10T22:00:00+01:00", "snowfall_cm": 6.0, "depth_cm": 6.16 }
+          ],
           "confidence": 0.97,
           "current_snow_cm": 0.0,
           "new_snow_next_24h_cm": 6.0,
           "shoveled_at": null,
           "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then."
+        }
+      },
+      "Snowfall": {
+        "type": "object",
+        "description": "A spell of snow in the forecast as is: hours with snowfall, less than 6 hours apart. The snow stops once 6 dry hours follow, as `snow_stops` has it. Flurries that add up to less than a trace (about 0.7 cm of snowfall) are left out.",
+        "additionalProperties": false,
+        "required": ["from", "until", "snowfall_cm", "depth_cm"],
+        "properties": {
+          "from": { "type": "string", "format": "date-time", "description": "The start of its first hour with snowfall: the current hour when it is snowing now. With the location's UTC offset." },
+          "until": { "type": ["string", "null"], "format": "date-time", "description": "When it stops: the end of its last hour with snowfall. Null when it is still snowing when the forecast ends." },
+          "snowfall_cm": { "type": "number", "minimum": 0, "description": "The forecast's snowfall over the spell." },
+          "depth_cm": { "type": "number", "minimum": 0, "description": "Snow depth on the ground when it stops (or when the forecast ends), in the forecast as is, if the plan is followed: snow a pass cleared before then does not count. Fresh powder lies deeper than its snowfall, and wet snow shallower." }
         }
       },
       "PlannedPass": {

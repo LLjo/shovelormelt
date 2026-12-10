@@ -21,7 +21,7 @@ use serde_json::json;
 use worker::Url;
 
 use crate::budget;
-use crate::engine::{self, Alternative, PlannedPass, ProjectedHour, VerdictKind};
+use crate::engine::{self, Alternative, PlannedPass, ProjectedHour, Snowfall, VerdictKind};
 use crate::snowpack::Condition;
 
 pub const OPENAPI_JSON: &str = include_str!("../openapi.json");
@@ -209,6 +209,7 @@ struct VerdictBody {
     snow_condition_now: Option<Condition>,
     alternatives: Vec<Alternative>,
     melt_by: Option<DateTime<FixedOffset>>,
+    snowfall: Vec<Snowfall>,
     confidence: f64,
     current_snow_cm: f64,
     new_snow_next_24h_cm: f64,
@@ -245,6 +246,15 @@ async fn verdict(url: &Url, upstream: &impl Upstream, now: DateTime<Utc>) -> Api
                     })
                     .collect(),
                 melt_by: v.melt_by,
+                snowfall: v
+                    .snowfall
+                    .into_iter()
+                    .map(|s| Snowfall {
+                        snowfall_cm: round2(s.snowfall_cm),
+                        depth_cm: round2(s.depth_cm),
+                        ..s
+                    })
+                    .collect(),
                 confidence: round2(v.confidence),
                 current_snow_cm: round2(v.current_snow_cm),
                 new_snow_next_24h_cm: round2(v.new_snow_next_24h_cm),
