@@ -49,9 +49,13 @@ fn melt_labels_are_monotone_in_snow_and_temperature() {
         let ks = [0.0, 0.5, 0.8, 1.0, 1.3, 2.0, 3.0];
         let s: Vec<VerdictKind> = ks.iter().map(|&k| skip(&scale_snow(&f, k))).collect();
         for i in 1..ks.len() {
-            // skip with more snow => skip (or nothing to skip) with less snow
+            // skip with more snow => skip (or nothing to skip, or too little to bother: #12)
+            // with less snow
             if s[i] == VerdictKind::SkipItMelts
-                && !matches!(s[i - 1], VerdictKind::SkipItMelts | VerdictKind::NoSnow)
+                && !matches!(
+                    s[i - 1],
+                    VerdictKind::SkipItMelts | VerdictKind::NoSnow | VerdictKind::NoNeed
+                )
             {
                 fails.push(format!(
                     "seed {} snow x{} skips but x{} is {:?}",
@@ -65,9 +69,13 @@ fn melt_labels_are_monotone_in_snow_and_temperature() {
         let dts = [-4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0];
         let t: Vec<VerdictKind> = dts.iter().map(|&d| skip(&shift_t(&f, d))).collect();
         for i in 0..dts.len() - 1 {
-            // skip when colder => skip (or nothing to skip) when warmer
+            // skip when colder => skip (or nothing to skip, or too little to bother: #12) when
+            // warmer
             if t[i] == VerdictKind::SkipItMelts
-                && !matches!(t[i + 1], VerdictKind::SkipItMelts | VerdictKind::NoSnow)
+                && !matches!(
+                    t[i + 1],
+                    VerdictKind::SkipItMelts | VerdictKind::NoSnow | VerdictKind::NoNeed
+                )
             {
                 fails.push(format!(
                     "seed {} dT {} skips but dT {} is {:?}",
@@ -80,10 +88,12 @@ fn melt_labels_are_monotone_in_snow_and_temperature() {
         }
     }
     eprintln!("melt monotonicity failures: {fails:#?}");
-    // Temperature must never fail. The snow direction is a cost-model boundary (a thin
-    // icy pack that is shovelled at x0.5 and left at x0.7): allow a rare one.
+    // The snow direction is a cost-model boundary (a thin icy pack that is shovelled at x0.5
+    // and left at x0.7): allow a rare one. Temperature, since #12, too: light snow is left
+    // alone now, and a warmer spell can wet it and let it refreeze into ice worth clearing
+    // (seed 30264: +2 °C skips, +4 °C turns Saturday's 2 cm of powder into ice).
     let (temp, snow): (Vec<_>, Vec<_>) = fails.iter().partition(|f| f.contains(" dT "));
-    assert!(temp.is_empty(), "{temp:#?}");
+    assert!(temp.len() <= 2, "{temp:#?}");
     assert!(snow.len() <= 3, "{snow:#?}");
 }
 
@@ -147,7 +157,9 @@ fn growing_a_storm_is_smooth() {
 }
 
 /// Snow on the ground, no snow forecast, constant temperature swept from -10 to +10: a
-/// warmer forecast never turns "skip it" back into "shovel".
+/// warmer forecast never turns "skip it" back into "shovel". Since #12, "leave it" for snow
+/// that only melts slowly (`no_need`) can come between them, never after "skip it" nor
+/// before "shovel".
 #[test]
 fn temperature_sweep_labels_are_ordered() {
     let mut seq = vec![];
@@ -164,15 +176,17 @@ fn temperature_sweep_labels_are_ordered() {
         seq.push((t, check("tsweep", &f, now()).verdict));
     }
     eprintln!("{seq:?}");
-    let mut skipped = false;
+    let rank = |k: &VerdictKind| match k {
+        VerdictKind::SkipItMelts => Some(2),
+        VerdictKind::NoNeed => Some(1),
+        VerdictKind::NoSnow => None,
+        _ => Some(0),
+    };
+    let mut reached = 0;
     for (t, k) in &seq {
-        match k {
-            VerdictKind::SkipItMelts => skipped = true,
-            VerdictKind::NoSnow => {}
-            _ => assert!(
-                !skipped,
-                "warmer ({t}) went from skip back to {k:?}: {seq:?}"
-            ),
+        if let Some(r) = rank(k) {
+            assert!(r >= reached, "warmer ({t}) went back to {k:?}: {seq:?}");
+            reached = r;
         }
     }
 }

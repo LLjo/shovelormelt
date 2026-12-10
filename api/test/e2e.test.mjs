@@ -30,7 +30,7 @@ test('a verdict, then the same verdict from the cache', async () => {
 	assert.equal(verdict.latitude, 59.33);
 	assert.equal(verdict.longitude, 18.07);
 	assert.ok(
-		['no_snow', 'skip_it_melts', 'shovel_now', 'shovel_later', 'shovel_twice'].includes(
+		['no_snow', 'no_need', 'skip_it_melts', 'shovel_now', 'shovel_later', 'shovel_twice'].includes(
 			verdict.verdict
 		)
 	);

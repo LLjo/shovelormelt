@@ -4,14 +4,17 @@
 use crate::snowpack::{HourWeather, Pack};
 
 use super::super::effort::{
-    left_over, need, nuisance, pass_effort, something_to_clear, LeftOver, DEADLINE_PENALTY_MIN,
+    any_snow, left_over, need, nuisance, pass_effort, LeftOver, DEADLINE_PENALTY_MIN,
+    PASS_OVERHEAD_MIN,
 };
-use super::{Plan, Scored};
+use super::{Plan, Scored, FEWER_WITHIN, LEAVE_WITHIN, MAX_PASSES, SNOWING_SAVING};
 
 /// Segment costs for one forecast, or their mean over the ensemble. `n` states: 0..n.
 /// `init_*` start from the current pack at state 0; `fresh_*[s * n + e]` start from bare
 /// ground at state `s`. `*_pass[e]`: snow lying until `e`, then a pass at `e`. `*_stay`: no
-/// more passes. `*_ok[e]`: there is something to clear at `e`; only alternatives look at it.
+/// more passes. `*_ok[e]`: there is more than a trace at `e`; only alternatives look at it.
+/// `leaves_no_pass`: left alone, the snow needs no pass when the forecast ends. The mean over
+/// the ensemble takes `*_ok` and `leaves_no_pass` from the forecast as is.
 #[derive(Debug, Clone)]
 pub(super) struct Tables {
     pub(super) n: usize,
@@ -20,6 +23,7 @@ pub(super) struct Tables {
     pub(super) init_ok: Vec<bool>,
     pub(super) init_stay: f64,
     pub(super) init_left: f64,
+    pub(super) leaves_no_pass: bool,
     pub(super) fresh_pass: Vec<f64>,
     pub(super) fresh_effort: Vec<f64>,
     pub(super) fresh_ok: Vec<bool>,
@@ -36,6 +40,7 @@ impl Tables {
             init_ok: vec![false; n],
             init_stay: 0.0,
             init_left: 0.0,
+            leaves_no_pass: true,
             fresh_pass: vec![0.0; n * n],
             fresh_effort: vec![0.0; n * n],
             fresh_ok: vec![false; n * n],
@@ -68,6 +73,7 @@ impl Tables {
         let left;
         (self.init_stay, left) = init_row.fill(*init, 0, true, &run);
         self.init_left = left.effort;
+        self.leaves_no_pass = left.stays == 0.0;
         for s in 0..n {
             let r = s * n..(s + 1) * n;
             let mut row = Row {
@@ -81,59 +87,80 @@ impl Tables {
         }
     }
 
-    /// Adds `other`'s costs and efforts to these, `ok` aside.
-    pub(super) fn add(&mut self, other: &Tables) {
-        let add = |a: &mut [f64], b: &[f64]| a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
+    /// Adds `other`'s costs and efforts, times `weight`, to these, `ok` aside.
+    pub(super) fn add(&mut self, other: &Tables, weight: f64) {
+        let add =
+            |a: &mut [f64], b: &[f64]| a.iter_mut().zip(b).for_each(|(x, y)| *x += weight * y);
         add(&mut self.init_pass, &other.init_pass);
         add(&mut self.init_effort, &other.init_effort);
         add(&mut self.fresh_pass, &other.fresh_pass);
         add(&mut self.fresh_effort, &other.fresh_effort);
         add(&mut self.fresh_stay, &other.fresh_stay);
         add(&mut self.fresh_left, &other.fresh_left);
-        self.init_stay += other.init_stay;
-        self.init_left += other.init_left;
+        self.init_stay += weight * other.init_stay;
+        self.init_left += weight * other.init_left;
     }
 
-    pub(super) fn scale(&mut self, f: f64) {
-        for v in [
-            &mut self.init_pass,
-            &mut self.init_effort,
-            &mut self.fresh_pass,
-            &mut self.fresh_effort,
-            &mut self.fresh_stay,
-            &mut self.fresh_left,
-        ] {
-            v.iter_mut().for_each(|x| *x *= f);
+    /// The plan to go with, for `snowing` states (see [`super::snowing`]). A plan that passes
+    /// while snow is still falling competes only when it saves enough over the cheapest plan
+    /// that does not ([`SNOWING_SAVING`]). Of the plans that compete, the cheapest, unless
+    /// leaving the snow costs at most [`LEAVE_WITHIN`] more and puts no pass off until after
+    /// the forecast (`leaves_no_pass`), or fewer passes cost at most [`FEWER_WITHIN`] more
+    /// (the fewest that do).
+    pub(super) fn choose(&self, snowing: &[bool]) -> (Plan, f64) {
+        let waits = |k: usize| !snowing[k];
+        let waiting = self.cheapest_where(MAX_PASSES, waits).1;
+        let enough = (SNOWING_SAVING * waiting).min(PASS_OVERHEAD_MIN);
+        // The cheapest plan that competes, of at most `passes` passes.
+        let best = |passes: usize| {
+            let any = self.cheapest_where(passes, |_| true);
+            if any.0.hours().iter().all(|&k| waits(k)) || any.1 <= waiting - enough {
+                any
+            } else {
+                self.cheapest_where(passes, waits)
+            }
+        };
+        let (plan, cost) = best(MAX_PASSES);
+        if self.leaves_no_pass && self.init_stay <= (1.0 + LEAVE_WITHIN) * cost {
+            return (Plan::NONE, self.init_stay);
         }
-        self.init_stay *= f;
-        self.init_left *= f;
+        (1..plan.hours().len())
+            .map(best)
+            .find(|(_, c)| *c <= (1.0 + FEWER_WITHIN) * cost)
+            .unwrap_or((plan, cost))
     }
 
-    /// The cheapest of every plan of up to `max_passes` passes on the grid, and of doing
-    /// nothing with `allow_none`.
-    pub(super) fn best(&self, max_passes: usize, allow_none: bool) -> (Plan, f64) {
-        self.cheapest(max_passes, allow_none, false, |_| true)
-            .expect("a plan of one pass or more always exists")
+    /// The cheapest plan of at most `max_passes` passes, each where `at`, doing nothing
+    /// included.
+    pub(super) fn cheapest_where(
+        &self,
+        max_passes: usize,
+        at: impl Fn(usize) -> bool,
+    ) -> (Plan, f64) {
+        self.cheapest(max_passes, true, false, at, |_| true)
+            .expect("doing nothing is always a plan")
     }
 
     /// The cheapest plan that shovels, with at most `max_passes` passes, each where `*_ok`
-    /// has something to clear, the first one satisfying `first`. For alternatives.
+    /// has more than a trace, the first one satisfying `first`. For alternatives.
     pub(super) fn shovelling(
         &self,
         max_passes: usize,
         first: impl Fn(usize) -> bool,
     ) -> Option<(Plan, f64)> {
-        self.cheapest(max_passes, false, true, first)
+        self.cheapest(max_passes, false, true, |_| true, first)
     }
 
-    /// The cheapest plan of at most `max_passes` passes whose first pass satisfies `first`,
-    /// by dynamic programming over the segments; with `allow_none`, doing nothing competes
-    /// too, and with `gated`, passes only go where `*_ok`. Ties go to fewer, earlier passes.
+    /// The cheapest plan of at most `max_passes` passes, each where `at`, whose first pass
+    /// satisfies `first`, by dynamic programming over the segments; with `allow_none`, doing
+    /// nothing competes too, and with `gated`, passes only go where `*_ok`. Ties go to fewer,
+    /// earlier passes.
     fn cheapest(
         &self,
         max_passes: usize,
         allow_none: bool,
         gated: bool,
+        at: impl Fn(usize) -> bool,
         first: impl Fn(usize) -> bool,
     ) -> Option<(Plan, f64)> {
         let n = self.n;
@@ -149,7 +176,7 @@ impl Tables {
             let row = (0..n)
                 .map(|s| {
                     let mut best = (self.fresh_stay[s], None);
-                    for e in (s + 1..n).filter(|&e| !gated || self.fresh_ok[s * n + e]) {
+                    for e in (s + 1..n).filter(|&e| (!gated || self.fresh_ok[s * n + e]) && at(e)) {
                         let cost = self.fresh_pass[s * n + e] + on[k - 1][e].0;
                         if cost < best.0 {
                             best = (cost, Some(e));
@@ -161,7 +188,7 @@ impl Tables {
             on.push(row);
         }
         let mut best = none;
-        for a in (0..n).filter(|&a| (!gated || self.init_ok[a]) && first(a)) {
+        for a in (0..n).filter(|&a| (!gated || self.init_ok[a]) && at(a) && first(a)) {
             let cost = self.init_pass[a] + on[max_passes - 1][a].0;
             if best.is_none_or(|(_, c)| cost < c) {
                 let mut hours = vec![a];
@@ -245,7 +272,7 @@ impl Row<'_> {
                 let effort = pass_effort(&pack);
                 self.pass[e] = lying + effort;
                 self.effort[e] = effort;
-                self.ok[e] = something_to_clear(&pack);
+                self.ok[e] = any_snow(&pack);
             }
             // A pass at a deadline is in time; snow still there after it is not.
             if run.deadlines[e] {

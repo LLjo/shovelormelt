@@ -88,9 +88,13 @@ const pass = (at: string): PlannedPass => ({
 });
 
 describe('headline', () => {
-	it('no_snow and shovel_now', () => {
+	it('no_snow, no_need and shovel_now', () => {
 		expect(headline({ ...base, verdict: 'no_snow' })).toEqual({
 			title: 'Nothing to shovel',
+			detail: null
+		});
+		expect(headline({ ...base, verdict: 'no_need', plan: [] })).toEqual({
+			title: 'No need to shovel',
 			detail: null
 		});
 		const now = pass('2026-12-10T13:00:00+01:00');
@@ -294,9 +298,11 @@ describe('reasonBody', () => {
 		expect(reasonBody(shovel('shovel_now', 'Shovel now.'))).toBe('');
 	});
 
-	it('keeps no_snow and skip_it_melts reasons, which do not repeat the headline', () => {
+	it('keeps no_snow, no_need and skip_it_melts reasons, which do not repeat the headline', () => {
 		const none = 'No snow on the ground and none expected in the next 48 h.';
 		expect(reasonBody(shovel('no_snow', none))).toBe(none);
+		const light = 'About 3 cm of light powder — a broom will do, or just leave it.';
+		expect(reasonBody(shovel('no_need', light))).toBe(light);
 		const melts =
 			'6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it.';
 		expect(reasonBody(shovel('skip_it_melts', melts))).toBe(melts);

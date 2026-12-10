@@ -1,12 +1,15 @@
-//! Human-readable explanations: the winning plan, and the contrast that explains it.
+//! Human-readable explanations: the winning plan, and the contrast that explains it. When
+//! the plan is to leave the snow, `leaving` says why.
 
 use chrono::NaiveDateTime;
 
 use super::plan::Contrast;
 use crate::snowpack::{Condition, MeltDrivers};
 
-/// A pass "comes after the snow stops" when this many hours after it stay dry.
-pub const SNOW_STOP_HOURS: usize = 6;
+mod leaving;
+
+pub use leaving::{no_need, no_snow, skip};
+
 /// Snowfall, or a difference in depth, worth mentioning in a sentence.
 const NOTABLE_CM: f64 = 1.0;
 
@@ -30,6 +33,11 @@ pub struct Facts {
     pub thaw_rain_mm: f64,
     /// The most a single pass would take in the horizon if nobody shovels.
     pub peak_effort: f64,
+    /// The snow at its heaviest in the horizon if nobody shovels: its depth and condition, and
+    /// whether it is too little for a pass, so that a broom will do.
+    pub heaviest_cm: f64,
+    pub heaviest_condition: Option<Condition>,
+    pub broom: bool,
 }
 
 /// One pass of a plan.
@@ -80,6 +88,15 @@ fn when_after(p: &PassFacts, previous: NaiveDateTime, day: String) -> String {
     };
     let word = if p.snow_stops { "after" } else { "at" };
     format!("{day}{word} {}", p.at.format("%H:%M"))
+}
+
+/// `"in 48 h"`, or `"when the forecast ends"` when it has no full hour left.
+fn in_hours(f: &Facts) -> String {
+    if f.hours > 0 {
+        format!("in {} h", f.hours)
+    } else {
+        "when the forecast ends".to_string()
+    }
 }
 
 /// `"15:00"`, `"tomorrow 07:00"`.
@@ -133,83 +150,6 @@ fn turns_into(to: Condition) -> &'static str {
     }
 }
 
-/// `"5 cm on the ground, with 3 cm more falling in the next 24 h"`, or what is coming.
-fn snow_now(f: &Facts) -> String {
-    let more = if f.new_snow_cm >= NOTABLE_CM {
-        format!(", with {} more falling in the next 24 h", cm(f.new_snow_cm))
-    } else {
-        String::new()
-    };
-    if f.current_cm >= 0.5 {
-        format!("{} on the ground{more}", some_cm(f.current_cm))
-    } else if f.new_snow_cm >= NOTABLE_CM {
-        format!("{} of snow on the way in the next 24 h", cm(f.new_snow_cm))
-    } else {
-        format!("Up to {} of snow on the way", some_cm(f.peak_cm))
-    }
-}
-
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-/// `"the next 48 h"`, or `"the rest of the forecast"` when it has no full hour left.
-fn ahead(f: &Facts) -> String {
-    if f.hours > 0 {
-        format!("the next {} h", f.hours)
-    } else {
-        "the rest of the forecast".to_string()
-    }
-}
-
-pub fn no_snow(f: &Facts) -> String {
-    let ahead = ahead(f);
-    if f.peak_cm < 0.05 {
-        format!("No snow on the ground and none expected in {ahead}.")
-    } else if f.current_cm < 0.05 {
-        format!("No snow on the ground, and what falls in {ahead} is too little to shovel.")
-    } else {
-        format!("Too little snow to shovel on the ground for {ahead}.")
-    }
-}
-
-/// Snow on the ground, and the best plan is to let it melt.
-pub fn skip(f: &Facts) -> String {
-    // A driver behind at least a tenth of the melt is worth naming.
-    let total = f.melted.total().max(f64::EPSILON);
-    let mut causes = Vec::new();
-    if f.melted.warmth_kg_m2 / total >= 0.1 {
-        causes.push(format!("temperatures up to {:+.0} °C", f.thaw_max_temp_c));
-    }
-    if f.melted.rain_kg_m2 / total >= 0.1 && f.thaw_rain_mm >= 0.5 {
-        causes.push(format!("{:.0} mm of rain", f.thaw_rain_mm));
-    }
-    if f.melted.sun_kg_m2 / total >= 0.1 {
-        causes.push("sunshine".to_string());
-    }
-    let causes = if causes.is_empty() {
-        "The thaw".to_string()
-    } else {
-        capitalize(&causes.join(" and "))
-    };
-    let by = f
-        .clear_from
-        .map(|t| format!(" by {}", until(t, f.now)))
-        .unwrap_or_default();
-    let mut s = format!("{}. {causes} should melt it{by}, so leave it.", snow_now(f));
-    if f.peak_effort > 0.0 {
-        s += &format!(
-            " That saves up to {} of shovelling.",
-            minutes(f.peak_effort)
-        );
-    }
-    s
-}
-
 /// When each pass is: `["at 21:00", "tomorrow after 15:00"]`. A later pass names its day
 /// only when it differs from the pass before.
 fn pass_times(passes: &[PassFacts], now: NaiveDateTime) -> Vec<String> {
@@ -237,15 +177,20 @@ fn joined(parts: &[String]) -> String {
 pub fn shovel(f: &Facts, plan: &PlanFacts, contrast: Option<&(Contrast, PlanFacts)>) -> String {
     let mut parts = pass_times(&plan.passes, f.now);
     for (i, (p, part)) in plan.passes.iter().zip(&mut parts).enumerate() {
+        let mut why = Vec::new();
         if p.snow_stops {
-            *part += ", when the snow stops";
-        } else if let Some((Contrast::Wait, r)) = contrast.filter(|_| i == 0) {
+            why.push("when the snow stops");
+        }
+        if let Some((Contrast::Wait, r)) = contrast.filter(|_| i == 0) {
             let later = r.passes.first().map_or(p.condition, |r| r.condition);
             if later >= Condition::Crust && p.condition < Condition::Crust {
-                *part += ", before it freezes";
+                why.push("before it freezes");
             } else if p.condition == Condition::Powder && later > Condition::Powder {
-                *part += ", while it is still powder";
+                why.push("while it is still powder");
             }
+        }
+        if !why.is_empty() {
+            *part += &format!(", {}", why.join(" and "));
         }
     }
     let what = match parts.as_slice() {
@@ -295,9 +240,16 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
         }
         Contrast::Sooner => {
             let early = format!("Shovelling {}", joined(&pass_times(&r.passes, f.now)));
+            // Going sooner can take a little less effort and still lose: see
+            // `plan::SNOWING_SAVING`.
+            let less = r.effort < plan.effort;
             match (effort, w1.snow_stops) {
                 (Some(e), true) => format!(
                     "{early} means {e}, as snow keeps falling until {}.",
+                    until(w1.at, f.now)
+                ),
+                (None, true) if less => format!(
+                    "{early} saves little, as snow keeps falling until {}.",
                     until(w1.at, f.now)
                 ),
                 (None, true) => format!(
@@ -305,6 +257,7 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
                     until(w1.at, f.now)
                 ),
                 (Some(e), false) => format!("{early} means {e}."),
+                (None, false) if less => format!("{early} saves little."),
                 (None, false) => format!("{early} gains nothing."),
             }
         }
@@ -348,14 +301,10 @@ fn leave(f: &Facts, r: &PlanFacts) -> String {
         } else {
             "The thaw is too weak".to_string()
         };
-        let then = if f.hours > 0 {
-            format!("in {} h", f.hours)
-        } else {
-            "when the forecast ends".to_string()
-        };
         return format!(
-            "{melt}: left alone, {}{kind} is still there {then}.",
-            some_cm(r.left_cm)
+            "{melt}: left alone, {}{kind} is still there {}.",
+            some_cm(r.left_cm),
+            in_hours(f)
         );
     }
     match f.clear_from {

@@ -168,6 +168,19 @@ pub fn heavy_snowfall() -> Forecast {
     )
 }
 
+/// 2 cm of powder from midnight to 14:00 tomorrow, from -0.5 °C down to -2 °C, then -3 °C:
+/// light snow like the product owner's Bollnäs forecast, on bare ground.
+pub fn light_powder() -> Forecast {
+    fixture(
+        |_| Some(0.0),
+        |rel, _| match rel {
+            7..=20 => snow(-0.5 - 1.5 * (rel - 7) as f64 / 13.0, 2.0 / 14.0),
+            r if r > 20 => dry(-3.0),
+            _ => dry(-2.0),
+        },
+    )
+}
+
 /// 10 cm on the ground and -6 °C for days.
 pub fn steady_freeze() -> Forecast {
     fixture(
@@ -199,6 +212,7 @@ pub fn all() -> Vec<(&'static str, Forecast)> {
         ("slush_then_snow", slush_then_snow()),
         ("snow_until_afternoon", snow_until_afternoon()),
         ("heavy_snowfall", heavy_snowfall()),
+        ("light_powder", light_powder()),
         ("steady_freeze", steady_freeze()),
         ("no_snow", no_snow()),
     ]
