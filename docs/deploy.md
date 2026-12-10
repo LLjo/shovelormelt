@@ -10,7 +10,7 @@ Both halves run as Cloudflare Workers in account `acea55515c8762fc03a4e92d1d737c
 
 Custom domains (`custom_domain = true`) make wrangler create the DNS record and certificate, so no manual DNS setup is needed. The API relies on the Workers Cache API, which only works on a custom domain, not on `*.workers.dev`. No KV, D1 or Pages is used.
 
-`web/wrangler.deploy.toml` is not called `wrangler.toml` on purpose: the SvelteKit Cloudflare adapter builds with `@cloudflare/vite-plugin`, which refuses to build when it finds a `wrangler.toml`. The adapter writes the Worker and its static assets to `web/.cloudflare/output/v1/workers/default/`, and `wrangler.deploy.toml` points at them.
+`web/wrangler.deploy.toml` is not called `wrangler.toml` on purpose: the SvelteKit Cloudflare adapter builds with `@cloudflare/vite-plugin`, which refuses to build when it finds a `wrangler.toml`. The adapter writes the Worker and its static assets to `web/.cloudflare/output/v1/workers/default/`, Wrangler refuses to deploy while `.cloudflare/` exists (it wants the `cf` CLI), so `npm run stage-deploy` moves the Worker and assets to `web/.deploy/` first, and `wrangler.deploy.toml` points there.
 
 ## How deploys happen
 
