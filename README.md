@@ -5,6 +5,7 @@ Shovel or let it melt? Web app + public API telling you if your snow will melt b
 ## Layout
 
 - `api/`: Rust Cloudflare Worker ([workers-rs](https://github.com/cloudflare/workers-rs)). `GET /health` returns `{"ok":true}`.
+  - `api/src/engine.rs`: pure melt engine, forecast -> "shovel or melt" verdict ([docs/engine.md](docs/engine.md)); `api/src/weather.rs`: Open-Meteo client.
 - `web/`: SvelteKit (Svelte 5, TypeScript strict) + Tailwind + DaisyUI, built for Cloudflare with `adapter-cloudflare`.
 
 ## Prerequisites
