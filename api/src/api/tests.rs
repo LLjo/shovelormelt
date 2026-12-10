@@ -317,6 +317,10 @@ fn openapi_and_docs_are_served() {
     let r = get("/docs", &Fixture::stockholm());
     assert_eq!(r.status, 200);
     assert!(r.body.contains("/openapi.json"));
+    // Scalar is pinned to one version and checked with a subresource integrity hash.
+    assert!(r.body.contains("@scalar/api-reference@1.88.0/"));
+    assert!(r.body.contains(r#"integrity="sha384-"#));
+    assert!(r.body.contains(r#"crossorigin="anonymous""#));
     assert_documented("/docs", &r);
 
     let r = get("/", &Fixture::stockholm());

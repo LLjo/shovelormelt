@@ -45,7 +45,9 @@ async fn over_limit(req: &Request, env: &Env) -> bool {
     let limiter = match env.rate_limiter(RATE_LIMITER) {
         Ok(limiter) => limiter,
         Err(e) => {
-            console_warn!("rate limiter unavailable: {e}");
+            console_warn!(
+                "no {RATE_LIMITER} binding, so no rate limit: letting the request through ({e})"
+            );
             return false;
         }
     };
@@ -58,7 +60,7 @@ async fn over_limit(req: &Request, env: &Env) -> bool {
     match limiter.limit(ip).await {
         Ok(outcome) => !outcome.success,
         Err(e) => {
-            console_warn!("rate limiter failed: {e}");
+            console_warn!("the rate limiter failed, letting the request through: {e}");
             false
         }
     }
