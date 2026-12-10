@@ -14,9 +14,11 @@ rest:
       - name: "Shovel or melt"
         unique_id: shovelormelt_verdict
         icon: mdi:snowflake-melt
-        # shovel, melt_tonight, melt_soon or no_snow
+        # no_snow, skip_it_melts, shovel_now, shovel_later or shovel_twice
         value_template: "{{ value_json.verdict }}"
         json_attributes:
+          - plan
+          - snow_condition_now
           - melt_by
           - confidence
           - reason
@@ -24,15 +26,27 @@ rest:
           - new_snow_next_24h_cm
 ```
 
-This creates `sensor.shovel_or_melt`. Its state is the verdict. The attributes are:
+This creates `sensor.shovel_or_melt`. Its state is the verdict:
+
+| State | Meaning |
+| --- | --- |
+| `no_snow` | Under 1 cm for the next 48 hours. Nothing to shovel. |
+| `skip_it_melts` | There is snow, but it melts before shovelling pays off. `melt_by` says when. |
+| `shovel_now` | The first pass is now or within 2 hours. |
+| `shovel_later` | One pass, later. `plan` says when. |
+| `shovel_twice` | Two or more passes, the first one later. |
+
+The attributes are:
 
 | Attribute | Example | Meaning |
 | --- | --- | --- |
-| `melt_by` | `2026-12-10T23:00:00+01:00` | From this hour on, the snow stays below 1 cm. `null` for `shovel` and `no_snow`. |
-| `confidence` | `0.82` | 0 to 1. |
-| `reason` | `7 cm on the ground. The thaw (high +1 °C) is too weak: …` | One or two sentences, ready for a notification. |
-| `current_snow_cm` | `7.0` | Snow on the ground now. |
-| `new_snow_next_24h_cm` | `0.7` | Snowfall forecast for the next 24 hours. |
+| `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder"}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for a 50 m² driveway. |
+| `snow_condition_now` | `slush` | `powder`, `wet`, `slush`, `crust` or `ice`. `null` with no snow on the ground. |
+| `melt_by` | `2026-12-11T12:00:00+01:00` | For `skip_it_melts`: from this hour on, the snow stays below 1 cm. `null` otherwise. |
+| `confidence` | `0.77` | 0 to 1: how often the same plan wins when the forecast is a little off. |
+| `reason` | `Shovel tomorrow after 15:00, when the snow stops. …` | One to three sentences, ready for a notification. |
+| `current_snow_cm` | `10.0` | Snow on the ground now. |
+| `new_snow_next_24h_cm` | `6.0` | Snowfall forecast for the next 24 hours. |
 
 To use the location set in Home Assistant instead of fixed coordinates, replace `resource` with:
 
@@ -43,23 +57,45 @@ To use the location set in Home Assistant instead of fixed coordinates, replace 
 
 If the API cannot reach the weather service, it answers with an HTTP error, and the sensor becomes `unavailable` until the next poll succeeds.
 
-## Automation: tell me only when I need to shovel
+## The next shovel time
 
-This automation sends a notification when the verdict changes to `shovel`, and nothing for any other verdict. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
+A [template sensor](https://www.home-assistant.io/integrations/template/) turns the first pass of the plan into a timestamp. Dashboards show it as "in 3 hours", and automations can trigger on it. Add it to `configuration.yaml` next to the `rest:` block:
+
+```yaml
+template:
+  - sensor:
+      - name: "Next shovel time"
+        unique_id: shovelormelt_next_shovel
+        device_class: timestamp
+        icon: mdi:shovel
+        state: >-
+          {% set plan = state_attr('sensor.shovel_or_melt', 'plan') %}
+          {{ plan[0].at if plan else none }}
+```
+
+This creates `sensor.next_shovel_time`. It is `unknown` when there is nothing to shovel. The plan's times are on the hour, in the location's time zone.
+
+## Automation: tell me when it is time to shovel
+
+This automation sends one notification when the planned time comes, and one right away when the plan turns into "shovel now". It sends nothing when the snow will melt. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
 
 ```yaml
 automation:
-  - alias: "Snow: notify me only if I need to shovel"
+  - alias: "Snow: tell me when to shovel"
     triggers:
+      # The first pass of the plan is due.
+      - trigger: time
+        at: sensor.next_shovel_time
+      # The plan changed to "shovel now" (a planned time that is already here never fires above).
       - trigger: state
         entity_id: sensor.shovel_or_melt
-        to: "shovel"
+        to: "shovel_now"
     conditions:
-      # Skip a shaky verdict.
-      - condition: numeric_state
-        entity_id: sensor.shovel_or_melt
-        attribute: confidence
-        above: 0.6
+      # One notification per pass, even when both triggers fire.
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none
+             or now() - this.attributes.last_triggered > timedelta(hours=3) }}
     actions:
       - action: notify.mobile_app_my_phone
         data:
@@ -67,10 +103,21 @@ automation:
           message: "{{ state_attr('sensor.shovel_or_melt', 'reason') }}"
 ```
 
-`to: "shovel"` fires once, when the verdict changes to `shovel`. A verdict that stays `shovel` over several polls does not notify again. Coming back from `unavailable` counts as a change, though, so you can get a second notification after an outage.
+The `time` trigger fires at whatever time `sensor.next_shovel_time` holds when that time comes, so a plan that moves (the snow stops later than forecast) moves the notification with it. After a pass, the next poll plans the next one.
+
+Coming back from `unavailable` counts as a state change, so after an outage `shovel_now` can notify again. The 3-hour condition stops most repeats.
+
+There is no confidence filter on purpose. `confidence` says how often the same plan (the same number of passes, each within 3 hours) wins when the forecast is a little off. In a long, heavy snowfall it is often low because the best times move around, not because you can skip shovelling. To skip shaky plans anyway, add:
+
+```yaml
+      - condition: numeric_state
+        entity_id: sensor.shovel_or_melt
+        attribute: confidence
+        above: 0.6
+```
 
 If you put automations in `automations.yaml` (the UI editor's file), leave out the top-level `automation:` key and paste the list item.
 
 ## Limits
 
-Each IP may make 60 requests per minute to `/v1/*`. One sensor polling every 30 minutes is nowhere near that. The full API is described in [`openapi.json`](../api/openapi.json), and as a browsable reference at `https://api.shovelormelt.com/docs`.
+Each IP may make 60 requests per minute to `/v1/*`. One sensor polling every 30 minutes is nowhere near that. The full API is described in [`openapi.json`](../api/openapi.json), and as a browsable reference at `https://api.shovelormelt.com/docs`. How the plan is made: [engine.md](engine.md).

@@ -1,13 +1,18 @@
-# Melt engine
+# Engine: snowpack and shovel planner
 
-`api/src/engine.rs` answers one question for a location: do I need to shovel, or will the snow melt soon? Its input is an hourly Open-Meteo forecast (`api/src/weather.rs`) and the current time, passed in by the caller. It makes no network calls and never reads a clock, so the same inputs always produce the same verdict.
+`api/src/engine.rs` answers one question for a location: when should I shovel, if at all? It simulates the snow on the ground hour by hour, prices every shovelling plan by the effort it takes, and picks the cheapest. That plan may be "don't shovel": the snow melts. The label, the times, the alternatives and the sentence in `reason` all follow from that plan. There is no rule per scenario.
 
 ```rust
 pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict
+pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences) -> Verdict
 pub fn check_usable(forecast: &Forecast, now: DateTime<Utc>) -> Result<(), Unusable>
 ```
 
+The engine is pure. It makes no network calls and never reads a clock: the caller passes `now`, so the same inputs always give the same verdict.
+
 `assess` trusts its input. Given NaN values or a forecast that ends before `now`, it still answers, and confidently. Callers run `check_usable` first: the API answers 502 for `Unusable::NonFinite` and 503 for `Unusable::NoFutureHours`.
+
+`assess_with` takes `Preferences`. Today that is one hook, `clear_by` ("the driveway must be clear by 07:30 every day"). The API always uses the defaults (no deadline). There is no UI for it yet.
 
 ## Input
 
@@ -15,79 +20,322 @@ pub fn check_usable(forecast: &Forecast, now: DateTime<Utc>) -> Result<(), Unusa
 
 - Times stay in the location's local wall-clock time. `utc_offset_seconds` is kept alongside them.
 - `snow_depth` is converted from metres to cm. `snowfall` is already in cm.
-- An hour with no temperature is dropped. A missing sum (rain, snowfall, radiation) counts as 0.
+- An hour with no temperature is dropped. A missing sum (rain, snowfall, radiation) counts as 0. Missing wind counts as 3 m/s.
 
 In Open-Meteo, an hour's sums and its radiation cover the hour that *ends* at its timestamp. Temperature and snow depth are values *at* the timestamp.
 
-## Model
+`now` is converted to local time and rounded down to the hour. That hour is **state 0**. State *k* is the end of the *k*-th forecast hour after it. The **window** is the states up to 48 hours ahead (`HORIZON_HOURS`). Shovel passes are planned in the window. The projection runs to the end of the forecast.
 
-1. **Start.** `now` is converted to local time and rounded down to the hour (`start`). The starting depth is the latest reported `snow_depth` at or before `start`. If no depth is reported, the engine assumes bare ground and lowers its confidence.
-2. **Project.** For each forecast hour after `start`:
-   `depth = max(0, depth + snowfall - melt)`
-   Here `melt` is the sum of three drivers, each in cm of snow depth:
-   - **Warmth (degree-hours):** `DEGREE_HOUR_FACTOR_CM x max(T, 0)`.
-   - **Sun:** absorbed shortwave energy divided by the latent heat of fusion, converted from melted water to snow depth. It only counts when `T > SOLAR_MIN_TEMP_C`.
-   - **Rain on snow:** `RAIN_MELT_CM_PER_MM x rain_mm`, only when `T > 0`.
-3. **Decide** over the next `HORIZON_HOURS` hours (the projection itself runs to the end of the forecast):
-   - `no_snow`: the depth is below `CLEAR_DEPTH_CM` now and stays below it for the whole horizon. A light dusting that never reaches 1 cm also counts as `no_snow`.
-   - `melt_by` is the first hour after which the depth stays below `CLEAR_DEPTH_CM` until the end of the horizon. If the snow melts and then a fresh snowfall brings it back over the threshold, that early dip does not count as a melt.
-   - `melt_tonight`: `melt_by` is no later than the end of "tonight". Tonight ends at the later of the next `MORNING_HOUR`:00 local and `now + TONIGHT_MIN_HOURS`. So "gone by tomorrow morning" includes snow that is gone this afternoon.
-   - `melt_soon`: `melt_by` is within the horizon.
-   - `shovel`: the depth is still at or above the threshold at the end of the horizon.
+## How it fits together
 
-Snow that is still falling is part of the projection. Bare ground followed by 6 cm tonight and a warm day tomorrow gives `melt_soon`, with `melt_by` set after the snowfall. Heavy snowfall followed by a mild thaw gives `shovel`.
+1. **The pack now** (`engine/inputs.rs`). The depth reported at the first forecast hour (midnight at the start of yesterday, with `past_days=1`) becomes settled snow. The simulation runs it through the past hours' weather, so a thaw yesterday shows up as wet snow or crust today. Then the pack is scaled to the depth reported now, keeping its densities and its wet or frozen shares. With no reported depth the pack is bare ground, and confidence is multiplied by `NO_DEPTH_CONFIDENCE` (0.7).
+2. **Simulate** (`snowpack.rs`). The pack steps forward hour by hour.
+3. **Price** (`engine/effort.rs`). The effort to clear the pack at any hour, and the cost of leaving it on the ground.
+4. **Plan** (`engine/plan.rs`). Dynamic programming finds the plan of up to four passes with the lowest cost. It runs over 13 perturbed versions of the forecast and minimises the mean cost.
+5. **Explain** (`engine/reason.rs`). The label comes from the winning plan. The sentence compares it with the rejected plan that explains it best.
 
-## Constants
+## Snowpack simulation
 
-| Constant | Value | Why |
+`api/src/snowpack.rs` (and `snowpack/layer.rs`). The pack is a stack of up to 8 layers, from the pavement up. Each layer has:
+
+- frozen mass (snow grains and ice), kg/m²,
+- the part of that frozen mass that is refrozen water, kg/m²,
+- liquid water held in its pores, kg/m²,
+- a thickness, m.
+
+SWE (snow water equivalent, the weight on the ground) is frozen plus liquid mass, in kg/m². 1 kg/m² is 1 mm of water, or 50 kg on a 50 m² driveway. The pack also has one surface albedo.
+
+Each hour, `Pack::step` does the following, in this order.
+
+### 1. Precipitation
+
+- **Snowfall.** Open-Meteo gives snowfall in cm at "7 cm of snow = 10 mm of water", so its water equivalent is `snowfall_cm × 10/7` kg/m². The new snow's density comes from the air temperature *T* (°C), after Hedström & Pomeroy (1998):
+
+  ```
+  ρ_new = 67.92 + 51.25 · exp(T / 2.59)      for T ≤ 0 °C   (kg/m³)
+  ρ_new = min(119.17 + 20 · T, 200)          for T > 0 °C
+  ```
+
+  Cold snow is fluffy (about 70 kg/m³ at −6 °C). Snow falling near 0 °C is about 120 kg/m³, and wet flakes above it up to 200. The new snow joins the top layer when both are dry, the top is not a crust, and their densities are within 30 kg/m³. Otherwise it starts a new layer.
+- **Albedo refresh.** `α += (0.85 − α) · min(1, snowfall / 10 kg/m²)`. About 7 cm of new snow makes the surface fresh again.
+- **Freezing rain.** Rain at *T* < 0 °C freezes on contact: a glaze layer of pure ice (917 kg/m³, all of it refrozen). It merges into a top layer that is already ice.
+- **Rain** at *T* ≥ 0 °C soaks into the top layer (after the energy balance below).
+
+With 8 layers already, the two neighbouring layers that differ least (in density, wetness and refrozen share) are merged first.
+
+### 2. Energy balance
+
+The snow surface is taken to be at 0 °C. The net heat flux into it, in W/m², is:
+
+```
+Q = (1 − α) · SW                         sun: shortwave radiation, minus what the snow reflects
+  + (h_calm + h_wind · u + h_lw) · T     air: sensible heat (calm, plus wind u in m/s) and longwave
+  + rain_mm · c_w · T / 3600             rain heat, only when T ≥ 0 °C
+```
+
+- `h_calm` = 5 W/(m²·K): turbulent exchange in calm air (free convection).
+- `h_wind` = 2 W/(m²·K) per m/s: the bulk transfer formula `ρ_air · c_p · C_H · u` with `C_H ≈ 0.0015` gives 1.3 kg/m³ × 1005 J/(kg·K) × 0.0015 ≈ 2.
+- `h_lw` = 4.6 W/(m²·K): incoming longwave radiation grows by about `4σT³` per °C near 0 °C, if the sky radiates at air temperature (overcast).
+- `c_w` = 4180 J/(kg·K): rain water cooling from *T* to 0 °C.
+
+Then:
+
+- `Q > 0`: `Q · 3600 / L_f` kg/m² melts in the hour (`L_f` = 334 kJ/kg), from the top layer down. Melted snow becomes liquid water in its layer, and the layer gets thinner. The melt is split between sun, warmth and rain in proportion to their share of the heat. `reason` uses that split to say what melts the snow.
+- `Q < 0`: the same amount of liquid water refreezes, from the top down. Refrozen water stays counted, so wet snow that freezes becomes crust or ice.
+
+At 400 W/m² of sunshine on old snow (α = 0.5) and 0 °C air, an hour melts 2.2 kg/m², about 0.7 cm of settled snow. At +5 °C in a 5 m/s wind with no sun, it melts about 1 kg/m² per hour.
+
+### 3. Meltwater
+
+Each layer holds liquid water up to 10 % of its frozen mass (HBV's `CWH`, Bergström 1995). The bottom layer also holds a pool of 3 kg/m² (3 mm), because pavement does not drain like soil: that is slush. No layer holds more than fits in its pores. Water beyond a layer's capacity drains to the layer below, and from the bottom layer it runs off. A layer with no frozen mass left disappears, and its water goes to the layer below.
+
+### 4. Settling and albedo decay
+
+After FSM (Essery 2015, compaction option 0), each layer's frozen density relaxes towards a maximum with a time scale of 200 h:
+
+```
+ρ ← ρ_max − (ρ_max − ρ) · exp(−1 h / 200 h)
+```
+
+`ρ_max` is 300 kg/m³ for cold, dry snow and 500 kg/m³ when the air is at or above 0 °C or the layer is wet. Fresh powder settles to about half its depth in a few days.
+
+In an hour without snowfall, the albedo decays towards 0.5 (FSM): `α ← 0.5 + (α − 0.5) · exp(−1 h / τ)`, with τ = 100 h while it melts and 1000 h when it is cold.
+
+### Condition and stickiness
+
+Each layer has a condition, checked in this order:
+
+| Condition | When | Meaning |
 | --- | --- | --- |
-| `CLEAR_DEPTH_CM` | 1.0 cm | Below this, a path is walkable without shovelling. |
-| `HORIZON_HOURS` | 48 h | "Soon" means within two days. Beyond that the forecast is too uncertain to wait on. |
-| `DEGREE_HOUR_FACTOR_CM` | 0.15 cm/(°C·h) | Equals 3.6 cm of depth per degree-day. Published degree-day factors for snow are roughly 2–6 mm of water per °C per day. At density 300 kg/m³ that is about 0.7–2 cm of depth. Thin snow on pavement and roofs melts faster than a deep pack, so this sits above the textbook range. |
-| `SNOW_ALBEDO` | 0.8 | Older snow reflects 0.6–0.8 of incoming sunlight and fresh snow up to 0.9. 0.8 is a middle value. |
-| `SNOW_DENSITY_KG_M3` | 300 kg/m³ | Settled snow, a few days old. Used to turn melted water into snow depth. |
-| `LATENT_HEAT_FUSION_J_KG` | 334,000 J/kg | Physical constant. |
-| `SOLAR_MIN_TEMP_C` | −2 °C | In colder air, sunshine first warms the snowpack ("cold content") and melts nothing. |
-| `RAIN_MELT_CM_PER_MM` | 0.1 cm/mm | The heat carried by rain alone is small (about 0.02 cm per mm at +5 °C). This empirical bonus covers the compaction and the warm, humid air that usually come with rain. |
-| `MORNING_HOUR`, `TONIGHT_MIN_HOURS` | 09:00, 12 h | Define "tonight" (see above). |
+| `ice` | refrozen share ≥ 25 % | Mostly refrozen water. Refrozen slush and glaze get here. |
+| `slush` | liquid ≥ 15 % of the mass | Soaked, with water pooling in it. |
+| `crust` | refrozen share ≥ 3 % | Wet snow that refroze. |
+| `wet` | liquid ≥ 2 % of the mass | Moist to wet: heavy and sticky. |
+| `powder` | otherwise | Dry snow. |
 
-At 400 W/m² of sunshine, 20 % is absorbed. One hour of that melts about 0.29 cm of snow.
+The pack's condition is the hardest one that makes up at least 20 % of its mass. So a crust under 30 cm of new powder still shows as `crust`, but a thin crust under a deep pack does not.
 
-## Confidence
+Stickiness (0 to 1) follows the liquid share *x* of a layer: it rises from 0 to 1 as *x* goes from 0 to 3 % (snowball weather), stays at 1 up to 10 %, then falls to 0.5 at 25 % as soaked slush slops off the shovel again. The pack's stickiness is the mass-weighted mean.
 
-`confidence` is a number from 0 to 1, built from three factors:
+The wetness thresholds loosely follow the liquid water classes of Fierz et al. (2009). Theirs are by volume, and ours are by mass and rounded.
 
-- **Decisiveness.** Let `ratio` be the horizon's total melt potential divided by the snow to remove (current depth plus snowfall in the horizon).
-  - For a melt verdict: `0.55 + 0.4 x clamp(ratio - 1, 0, 1)`. Having twice the melt needed is a comfortable margin.
-  - For `shovel`: `0.55 + 0.4 x clamp(1 - ratio, 0, 1)`. No melt at all gives 0.95.
-  - For `no_snow`: `0.95 - 0.35 x (peak depth / 1 cm)`.
-- **Coverage.** A `shovel` or `no_snow` verdict needs the whole horizon. With fewer forecast hours, it is scaled down to as low as 0.5.
-- **Data.** A missing snow depth multiplies the confidence by 0.7.
+## Effort model
 
-A melt verdict is also scaled by lead time. It loses up to a quarter of its confidence when `melt_by` is at the edge of the horizon.
+`api/src/engine/effort.rs`. Effort is roughly minutes of work for a 50 m² driveway. Only the ratios between plans matter for the choice, but the minutes are shown to people, so they should be plausible: a 10 cm snowfall of cold powder takes 25 to 40 minutes, and 10 cm of settled snow about an hour.
+
+**Hardness** of a layer is the effort per kg relative to pushing powder:
+
+```
+hardness = 1
+         + 1  · clamp((ρ_bulk − 150) / (400 − 150), 0, 1)    lift: dense snow has to be lifted, not pushed
+         + 1  · stickiness                                     it clings to the shovel
+         + 10 · √(refrozen share)                              chipping crust and ice
+```
+
+That gives 1 for powder, about 2–3 for wet, sticky or slushy snow, 4–5 for crust and over 10 for ice. The square root makes even a little refreezing expensive, as a crust is.
+
+**Clearing** the pack in one pass:
+
+```
+clear_effort = 15 + 1 · Σ_layers (mass · hardness) · (1 + depth_cm / 30)
+```
+
+The 15 minutes are paid once per pass (getting ready, the tools, the edges). Deep snow is thrown, not pushed, so the load costs more than in proportion to depth. Under 1 cm (`CLEAR_DEPTH_CM`) the effort is 0: nobody shovels a dusting.
+
+**Leaving** the snow costs a little every hour, `0.5 · min(1, depth_cm / 10)` minutes, for walking through it and tracking it inside. That is what makes "shovel once it stops" beat "shovel tomorrow" when the effort is the same. Snow still on the ground at the end of the window is priced as if it were cleared then, after lying 24 more hours (`TAIL_HOURS`).
+
+With `Preferences::clear_by`, every daily deadline the snow is still there (≥ 1 cm) costs 120 minutes (`DEADLINE_PENALTY_MIN`). A pass at the deadline hour is in time.
+
+## Planner
+
+`api/src/engine/plan.rs` and `plan/segments.rs`.
+
+A plan is up to `MAX_PASSES` = 4 shovel passes at states of the window, or none. A pass clears the pack to bare ground, and the simulation goes on from there. The cost of a plan is
+
+```
+cost = Σ (nuisance of the snow lying, every hour)
+     + Σ (clear_effort at each pass)
+     + clear_effort + 24 h × nuisance, for what is left when the window ends
+     + deadline penalties
+```
+
+Because a pass resets the pack, the cost splits into segments that do not depend on each other: from the pack now to the first pass, from bare ground at one pass to the next, and from the last pass to the end. `Tables::simulate` runs every segment once: one run from the pack now, and one run from bare ground starting at each state. With about 49 states that is about 1,200 simulated hours per forecast. Scoring a plan is then a few additions.
+
+**Dynamic programming.** `on[k][s]` is the cheapest way on from bare ground at state `s` with at most `k` more passes:
+
+```
+on[0][s] = stay[s]
+on[k][s] = min(stay[s], min over e > s of pass[s → e] + on[k − 1][e])
+best     = min(stay_from_now, min over a of pass[now → a] + on[MAX_PASSES − 1][a])
+```
+
+Ties go to fewer, earlier passes. The search covers every plan of up to 4 passes on the hourly grid, in O(MAX_PASSES · n²).
+
+A pass is only planned at a state where the forecast as is has at least 1 cm to clear. In a perturbed version with less snow, the same pass costs 0. So an empty plan always means the forecast as is stays under 1 cm at the end of the window.
+
+**Why up to 4 passes.** The issue asked for 0 to 3. Each pass carries 15 minutes of overhead, so extra passes only win when a lot of snow falls: the `heavy_snowfall` fixture (45 cm of snowfall in 30 hours) gets three, and four-pass plans come close. With a cap of 3, a storm like that would sit at the cap, and the planner could not say whether another pass would help. A fourth pass costs the search one more row of the table, so it is cheap to allow. Snow that is still on the ground at the end is counted in the effort, and `reason` says so.
+
+### Ensemble and confidence
+
+`api/src/engine/ensemble.rs`. The search runs on 13 versions of the forecast: the forecast as is, plus every combination of temperature −1.5, −0.5, +0.5 and +1.5 °C with snowfall ×0.7, ×1.0 and ×1.3. Shifting the temperature also moves precipitation between rain and snow: the snow share of precipitation falls linearly from all snow at 0 °C to all rain at 2 °C, and the shift moves an hour's share by as much as it moves that line. Then snowfall is scaled.
+
+The tables are averaged over the 13 versions, and the plan is chosen on the averages: the plan with the lowest *expected* cost, so a plan that is cheap in most futures beats one that is cheapest in one. Each version's own best plan is found too. Two plans are **similar** when they have the same number of passes, each within 3 hours (`SIMILAR_HOURS`).
+
+```
+confidence = agreement × coverage × observed
+agreement  = share of the 13 versions whose own best plan is similar to the chosen one
+coverage   = 0.5 + 0.5 × min(1, hours in the window / 48)
+observed   = 1, or 0.7 when the forecast reports no snow depth
+```
+
+The web app shows 80 % or more as high, 60 % or more as medium, and anything lower as low confidence.
+
+### Alternatives
+
+`alternatives` lists up to two rejected plans. Plans similar to the chosen one are skipped. The candidates are:
+
+- **Wait**: the cheapest plan whose first pass comes once a pass costs 1.25 times (`DEGRADE_RATIO`) the chosen first pass, and more than 3 hours later.
+- **Sooner**: the cheapest plan whose first pass is more than 3 hours earlier.
+- **Fewer**: the cheapest plan with one pass less, when the chosen plan has two or more.
+- **Leave**: no passes.
+- **Shovel**: when the chosen plan is to leave the snow, the cheapest plan that shovels.
+
+The first alternative is the one `reason` compares against: of Wait, Sooner and Fewer, the one that costs the most effort (the strongest argument), else Leave or Shovel. The second is the cheapest remaining plan not similar to the first. An alternative's `expected_effort` is the mean effort of its passes plus clearing what is left at the end. It leaves out the nuisance of snow lying, so a rejected plan can show about the same effort as the chosen one.
+
+## Verdict
+
+The label comes from the chosen plan:
+
+| `verdict` | When |
+| --- | --- |
+| `no_snow` | No passes, and the depth stays under 1 cm now and in the whole window. |
+| `skip_it_melts` | No passes, and the depth reaches 1 cm now or in the window. |
+| `shovel_now` | The first pass is within 2 hours (`SHOVEL_NOW_HOURS`). |
+| `shovel_later` | One pass, later. |
+| `shovel_twice` | Two or more passes, the first one later. |
+
+`melt_by` is set for `skip_it_melts` only. It is the time after the last state with 1 cm or more, so a melt that is followed by fresh snow does not count. Because a pass is always planned where the forecast as is still has snow at the end of the window, `skip_it_melts` always has a `melt_by`.
+
+`plan[].condition` and `plan[].depth_cm` describe the pack just before each pass, in the forecast as is. `plan[].expected_effort` is the mean over the 13 versions.
+
+## Reason
+
+`api/src/engine/reason.rs` builds one to three sentences from facts the simulation computed. Nothing in it knows the scenario names.
+
+- **When.** "now", "at 15:00", "tomorrow at 07:00". A pass is "after 15:00, when the snow stops" when it snowed in the hour before it and stays dry for the next 6 hours (`SNOW_STOP_HOURS`).
+- **Why**, from the first alternative:
+  - Wait: "Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then." The "because" names the condition the snow turns into, or "more snow falls on top" when it is deeper.
+  - Sooner: "Shovelling at 21:00 means 17% more effort, as snow keeps falling until tomorrow 15:00."
+  - Fewer: "Shovelling only twice takes about as long, but lets up to 37 cm pile up in between."
+  - Leave: "It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h."
+  - "before it freezes" or "while it is still powder" is added to a first pass when waiting turns the snow into crust or out of powder.
+- **Effort wording.** Two or more times the effort: "3× the effort". From 1.45: "1.5× the effort". From 1.1: "40% more effort". Below that, the alternative "saves nothing" or "takes about as long".
+- **Skip.** "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it below 1 cm by tomorrow 12:00, so leave it. That saves up to about 35 min of shovelling." Each heat source behind at least 10 % of the melt is named.
+- Snow still on the ground when the window ends adds "Even so, about 12 cm is still on the ground when the forecast ends."
 
 ## Output
 
-`Verdict` serializes to JSON like this:
+`Verdict` is the engine's answer. `/v1/verdict` serves it without `hourly_projection` (and adds `latitude`, `longitude` and `generated_at`), and `/v1/forecast` serves the projection. This is the API's documented example (`api/openapi.json`), which a test checks against the engine's answer for the `wet_then_freeze` fixture:
 
 ```json
 {
-  "verdict": "melt_tonight",
-  "melt_by": "2026-12-10T23:00:00+01:00",
-  "confidence": 0.93,
-  "current_snow_cm": 5.0,
-  "new_snow_next_24h_cm": 0.0,
-  "reason": "5 cm on the ground. Temperatures up to +5 °C and 8 mm of rain should melt it below 1 cm by Thu 23:00.",
-  "hourly_projection": [
-    { "time": "2026-12-10T19:00:00+01:00", "temperature_c": 5.0, "snowfall_cm": 0.0, "rain_mm": 1.5, "melt_cm": 0.9, "snow_depth_cm": 4.1 }
-  ]
+  "verdict": "shovel_later",
+  "plan": [
+    { "at": "2026-12-10T22:00:00+01:00", "expected_effort": 23.05, "depth_cm": 6.16, "condition": "wet" }
+  ],
+  "snow_condition_now": null,
+  "alternatives": [
+    {
+      "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 34.18, "depth_cm": 5.89, "condition": "crust" }],
+      "expected_effort": 34.18
+    },
+    { "plan": [], "expected_effort": 34.0 }
+  ],
+  "melt_by": null,
+  "confidence": 0.77,
+  "current_snow_cm": 0.0,
+  "new_snow_next_24h_cm": 6.0,
+  "reason": "Shovel after 22:00, when the snow stops. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
 }
+```
+
+Each `hourly_projection` entry is the pack if nobody shovels, at the end of that hour:
+
+```json
+{ "time": "2026-12-10T19:00:00+01:00", "temperature_c": 0.5, "snowfall_cm": 1.5, "rain_mm": 0.0, "melt_cm": 0.06,
+  "snow_depth_cm": 1.57, "swe_kg_m2": 2.14, "condition": "wet", "shovel_effort": 19.51 }
 ```
 
 All times carry the location's UTC offset.
 
+## Tests
+
+- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain, a thaw yesterday, missing depth, a `clear_by` deadline.
+- `api/src/engine/tests/sanity.rs`, over every fixture: more snowfall (×1 to ×3) never lowers the cost or the total effort; a colder forecast (in 0.5 °C steps) never turns "it stays" into "it melts"; and the CPU budget.
+- `api/src/snowpack/tests.rs` checks the simulation on its own: density, settling, melt, refreeze, drainage, glaze.
+
+**CPU budget.** Workers allow 50 ms of CPU per request. `a_verdict_fits_the_cpu_budget` times a verdict for every fixture and fails above 50 ms in an unoptimised build or 10 ms in an optimised one. An optimised native build takes 0.13 to 0.44 ms per verdict (the slowest is `heavy_snowfall`). WASM is typically 1.5 to 3 times slower than native code, so a verdict on Workers should stay well under 50 ms.
+
+## Constants
+
+| Constant | Value | Source or reason |
+| --- | --- | --- |
+| `CLEAR_DEPTH_CM` | 1 cm | Below this, a path is walkable without shovelling. Also the "there is snow" line for `skip_it_melts`. |
+| `HORIZON_HOURS` | 48 h | Passes are planned this far ahead. Beyond that the forecast is too uncertain to plan on. |
+| `SHOVEL_NOW_HOURS` | 2 h | A first pass this soon is "shovel now". |
+| `SWE_PER_SNOWFALL_CM` | 10/7 kg/m² per cm | Open-Meteo's own conversion: 7 cm of snowfall is 10 mm of water. |
+| New-snow density | 67.92 + 51.25·e^(T/2.59), max 200 above 0 °C | Hedström & Pomeroy (1998). The warm branch is ours. |
+| `OLD_SNOW_DENSITY_KG_M3` | 250 kg/m³ | Snow already on the ground before the forecast: a few days old. |
+| `ICE_DENSITY_KG_M3` | 917 kg/m³ | Physical constant. |
+| `LATENT_HEAT_FUSION_J_KG` | 334,000 J/kg | Physical constant. |
+| `WATER_HEAT_J_KG_K` | 4,180 J/(kg·K) | Physical constant. |
+| `SENSIBLE_CALM_W_M2_K` | 5 W/(m²·K) | Free convection in calm air. An estimate, so that still, mild air still melts. |
+| `SENSIBLE_PER_WIND_W_M2_K` | 2 W/(m²·K) per m/s | Bulk transfer, `ρ c_p C_H` with `C_H ≈ 0.0015`. |
+| `LONGWAVE_W_M2_K` | 4.6 W/(m²·K) | `4σT³` at 273 K. |
+| `DEFAULT_WIND_MS` | 3 m/s | When the forecast has no wind. |
+| `ALBEDO_FRESH`, `ALBEDO_MIN` | 0.85, 0.5 | After FSM (Essery 2015). |
+| `ALBEDO_REFRESH_KG_M2` | 10 kg/m² | FSM. |
+| `ALBEDO_DECAY_COLD_H`, `ALBEDO_DECAY_MELT_H` | 1000 h, 100 h | FSM. |
+| `MAX_DENSITY_COLD_KG_M3`, `MAX_DENSITY_WET_KG_M3` | 300, 500 kg/m³ | FSM, compaction option 0. |
+| `SETTLING_H` | 200 h | FSM. |
+| `HOLDING_CAPACITY` | 0.1 | HBV's `CWH` (Bergström 1995). |
+| `POND_KG_M2` | 3 kg/m² | Our estimate of water that pools on pavement. |
+| `CRUST_REFROZEN`, `ICE_REFROZEN` | 3 %, 25 % | Our estimates. |
+| `WET_LIQUID`, `SLUSH_LIQUID` | 2 %, 15 % by mass | Loosely after Fierz et al. (2009). |
+| `CONDITION_MIN_SHARE` | 20 % | Our estimate. |
+| `MERGE_DENSITY_KG_M3`, `MAX_LAYERS` | 30 kg/m³, 8 | Bookkeeping: enough layers for a few days of weather. |
+| `PASS_OVERHEAD_MIN` | 15 min | Our estimate. |
+| `MIN_PER_KG_M2` | 1 min per kg/m² | Pushing 50 kg of powder on 50 m². Tuned so that a 10 cm powder snowfall takes 25 to 40 minutes. |
+| `PUSH_DENSITY_KG_M3`, `LIFT_DENSITY_KG_M3` | 150, 400 kg/m³ | Our estimates. |
+| `LIFT_EXTRA`, `STICKY_EXTRA`, `ICE_EXTRA` | 1, 1, 10 | Our estimates. Ice is "far more costly than powder". |
+| `THROW_DEPTH_CM` | 30 cm | Our estimate. |
+| `NUISANCE_MIN_PER_H`, `NUISANCE_FULL_CM` | 0.5 min/h, 10 cm | Our estimates. Small, so that it breaks ties and never outweighs a pass. |
+| `TAIL_HOURS` | 24 h | Our estimate. |
+| `DEADLINE_PENALTY_MIN` | 120 min | Our estimate. Not used by the API yet. |
+| `MAX_PASSES` | 4 | See [Why up to 4 passes](#planner). |
+| `SIMILAR_HOURS` | 3 h | Plans this close count as the same plan, for confidence and alternatives. |
+| `DEGRADE_RATIO` | 1.25 | "Waiting" means waiting until a pass costs a quarter more. |
+| `SNOW_STOP_HOURS` | 6 h | "When the snow stops" needs this many dry hours after. |
+| Ensemble | ±0.5, ±1.5 °C; ×0.7, ×1.3 snowfall | The issue's suggested ranges. The rain/snow band is 0–2 °C. |
+| `NO_DEPTH_CONFIDENCE` | 0.7 | A missing snow depth makes the starting pack a guess. |
+
 ## Known limits
 
-- Wind and dew point are fetched but not used yet. Wind-driven heat and condensation on mild, humid days would speed up melting.
-- The engine does not model cold content (a snowpack that is well below 0 °C must warm up before it melts), refreezing, or compaction.
-- The constants have not been calibrated against observations. Treat them as reasonable estimates, and tune them using real outcomes.
+- **Not calibrated.** No constant has been fitted to observations, and the effort model is our own estimate. Treat the minutes as rough and the comparisons between plans as the point. Tune with real outcomes.
+- **No cold content.** The snow surface is always taken to be at 0 °C, and a layer has no temperature. Snow that has been at −15 °C for a week melts as soon as the air is mild, where real snow would first have to warm up. A cold snap also does not store cold, so wet snow refreezes only while the net heat flux is negative.
+- **No heat conduction.** Melt and refreezing work from the top down, and buried layers neither insulate nor are insulated. Wet snow under fresh powder refreezes as fast as wet snow at the surface would.
+- **No ground heat.** Pavement that is warmer than the snow, or sun-warmed asphalt, melts snow from below in reality. That is not modelled.
+- **Clear nights.** Longwave radiation assumes an overcast sky at air temperature. Under a clear sky the snow loses more heat, so a clear night just above 0 °C may refreeze in reality while the model melts.
+- **Dew point is fetched but not used.** Condensation on mild, humid days speeds melting, and sublimation in dry wind slows it. Neither is modelled.
+- **Snowfall depth.** The engine uses Open-Meteo's snowfall as water and applies its own density. Cold powder (about 70 kg/m³) is therefore about twice as deep as Open-Meteo's snowfall in cm, and wet snow shallower.
+- **A synthetic ensemble.** The 13 versions shift the whole forecast by the same amount. Real forecast errors grow with lead time and vary in timing. Open-Meteo's ensemble API would be better, at the cost of a second upstream request.
+- **Shovelling clears everything.** A pass leaves bare ground. No residue, no salt or sand, no snow piled at the edges.
+- **The horizon.** Passes are planned only on the hourly grid of the next 48 hours, and only where the forecast as is has 1 cm or more. Snow left at the end of the window is priced, not planned.
+
+## Sources
+
+- Hedström, N. R. & Pomeroy, J. W. (1998). Measurements and modelling of snow interception in the boreal forest. *Hydrological Processes* 12, 1611–1625. New-snow density.
+- Essery, R. (2015). A factorial snowpack model (FSM 1.0). *Geoscientific Model Development* 8, 3867–3876. Albedo and compaction.
+- Bergström, S. (1995). The HBV model. In Singh, V. P. (ed.), *Computer Models of Watershed Hydrology*, 443–476. Water holding capacity (`CWH` = 0.1).
+- Fierz, C. et al. (2009). *The International Classification for Seasonal Snow on the Ground.* UNESCO-IHP. Liquid water content classes.
+- Open-Meteo, [Weather Forecast API](https://open-meteo.com/en/docs): hourly variables, and the snowfall conversion (7 cm of snow = 10 mm of water).
