@@ -178,7 +178,7 @@ export function headline(v: Verdict): Headline {
 		case 'shovel_now':
 			return {
 				title: 'Shovel now',
-				detail: second ? `Then again ${relativeClock(second.at, v.generated_at)}` : null
+				detail: second ? `Then again ${passTimes(v.plan.slice(1), v.generated_at)}` : null
 			};
 		case 'shovel_later':
 			return {

@@ -28,7 +28,7 @@ In Open-Meteo, an hour's sums and its radiation cover the hour that *ends* at it
 
 ## How it fits together
 
-1. **The pack now** (`engine/inputs.rs`). The depth reported at the first forecast hour (midnight at the start of yesterday, with `past_days=1`) becomes settled snow. The simulation runs it through the past hours' weather, so a thaw yesterday shows up as wet snow or crust today. Then the pack is scaled to the depth reported now, keeping its densities and its wet or frozen shares. With no reported depth the pack is bare ground, and confidence is multiplied by `NO_DEPTH_CONFIDENCE` (0.7).
+1. **The pack now** (`engine/inputs.rs`). The depth reported at the first forecast hour (midnight at the start of yesterday, with `past_days=1`) becomes settled snow. The simulation runs it through the past hours' weather, so a thaw yesterday shows up as wet snow or crust today. Then it is matched to the depth reported now. A pack deeper than that is scaled down, keeping its densities and its wet or frozen shares. Depth the past hours do not explain is added underneath as settled old snow: scaling a thin pack up instead would turn a film of glaze into 10 cm of ice. With no reported depth the pack is bare ground, and confidence is multiplied by `NO_DEPTH_CONFIDENCE` (0.7).
 2. **Simulate** (`snowpack.rs`). The pack steps forward hour by hour.
 3. **Price** (`engine/effort.rs`). The effort to clear the pack at any hour, and the cost of leaving it on the ground.
 4. **Plan** (`engine/plan.rs`). Dynamic programming finds the plan of up to four passes with the lowest cost. It runs over 13 perturbed versions of the forecast and minimises the mean cost.
@@ -36,7 +36,7 @@ In Open-Meteo, an hour's sums and its radiation cover the hour that *ends* at it
 
 ## Snowpack simulation
 
-`api/src/snowpack.rs` (and `snowpack/layer.rs`). The pack is a stack of up to 8 layers, from the pavement up. Each layer has:
+`api/src/snowpack.rs`, with one layer in `snowpack/layer.rs` and melting, refreezing, drainage and settling in `snowpack/processes.rs`. The pack is a stack of up to 8 layers, from the pavement up. Each layer has:
 
 - frozen mass (snow grains and ice), kg/m²,
 - the part of that frozen mass that is refrozen water, kg/m²,
@@ -132,7 +132,7 @@ hardness = 1
          + 10 · √(refrozen share)                              chipping crust and ice
 ```
 
-That gives 1 for powder, about 2–3 for wet, sticky or slushy snow, 4–5 for crust and over 10 for ice. The square root makes even a little refreezing expensive, as a crust is.
+That gives 1 for powder, about 2–3 for wet, sticky or slushy snow, 3–7 for crust and 7–12 for ice (12 for glaze, which is all refrozen). The square root makes even a little refreezing expensive, as a crust is.
 
 **Clearing** the pack in one pass:
 
@@ -270,7 +270,7 @@ All times carry the location's UTC offset.
 
 ## Tests
 
-- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain, a thaw yesterday, missing depth, a `clear_by` deadline.
+- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain, snow that goes on past the window, a `clear_by` deadline. `api/src/engine/tests/inputs.rs` covers the starting pack (a thaw yesterday, depth the past hours do not explain, missing depth) and forecasts with no hours ahead.
 - `api/src/engine/tests/sanity.rs`, over every fixture: more snowfall (×1 to ×3) never lowers the cost or the total effort; a colder forecast (in 0.5 °C steps) never turns "it stays" into "it melts"; and the CPU budget.
 - `api/src/snowpack/tests.rs` checks the simulation on its own: density, settling, melt, refreeze, drainage, glaze.
 

@@ -3,7 +3,7 @@
 use chrono::NaiveDateTime;
 
 use super::plan::Contrast;
-use super::{CLEAR_DEPTH_CM, HORIZON_HOURS};
+use super::CLEAR_DEPTH_CM;
 use crate::snowpack::{Condition, MeltDrivers};
 
 /// A pass "comes after the snow stops" when this many hours after it stay dry.
@@ -17,7 +17,9 @@ pub struct Facts {
     pub new_snow_cm: f64,
     /// Deepest the snow gets in the horizon if nobody shovels.
     pub peak_cm: f64,
-    /// Warmest hour in the horizon.
+    /// Hours the horizon covers: 48, unless the forecast ends sooner.
+    pub hours: i64,
+    /// Warmest hour in the horizon; -inf when it has none.
     pub max_temp_c: f64,
     /// From this time on the snow stays below the clearing depth, if it does in the horizon.
     pub clear_from: Option<NaiveDateTime>,
@@ -144,18 +146,27 @@ fn capitalize(s: &str) -> String {
     }
 }
 
+/// `"the next 48 h"`, or `"the rest of the forecast"` when it has no full hour left.
+fn ahead(f: &Facts) -> String {
+    if f.hours > 0 {
+        format!("the next {} h", f.hours)
+    } else {
+        "the rest of the forecast".to_string()
+    }
+}
+
 pub fn no_snow(f: &Facts) -> String {
+    let ahead = ahead(f);
     if f.peak_cm < 0.05 {
-        format!("No snow on the ground and none expected in the next {HORIZON_HOURS} h.")
+        format!("No snow on the ground and none expected in {ahead}.")
     } else if f.current_cm < 0.05 {
         format!(
-            "No snow on the ground, and what falls in the next {HORIZON_HOURS} h stays under \
-             {CLEAR_DEPTH_CM:.0} cm."
+            "No snow on the ground, and what falls in {ahead} stays under {CLEAR_DEPTH_CM:.0} cm."
         )
     } else {
         format!(
-            "Under {CLEAR_DEPTH_CM:.0} cm of snow on the ground for the next {HORIZON_HOURS} h; \
-             nothing worth shovelling."
+            "Under {CLEAR_DEPTH_CM:.0} cm of snow on the ground for {ahead}; nothing worth \
+             shovelling."
         )
     }
 }
@@ -285,13 +296,18 @@ fn why_not(f: &Facts, plan: &PlanFacts, contrast: Contrast, r: &PlanFacts) -> St
                 n => format!("{n} times"),
             };
             let deepest = cm(r.passes.iter().map(|p| p.depth_cm).fold(0.0, f64::max));
+            let pile_up = if r.passes.len() == 1 {
+                "first"
+            } else {
+                "in between"
+            };
             match effort {
                 Some(e) => format!(
                     "Shovelling only {times} means {e}, with up to {deepest} to move at once."
                 ),
                 None => format!(
                     "Shovelling only {times} takes about as long, but lets up to {deepest} \
-                     pile up in between."
+                     pile up {pile_up}."
                 ),
             }
         }
@@ -306,13 +322,20 @@ fn leave(f: &Facts, r: &PlanFacts) -> String {
             Some(c) if c >= Condition::Crust => format!(" of {}", c.noun()),
             _ => String::new(),
         };
-        let melt = if f.max_temp_c <= 0.0 {
+        let melt = if !f.max_temp_c.is_finite() {
+            "Nothing in the forecast melts it".to_string()
+        } else if f.max_temp_c <= 0.0 {
             format!("It stays below freezing (high {:+.0} °C)", f.max_temp_c)
         } else {
             "The thaw is too weak".to_string()
         };
+        let then = if f.hours > 0 {
+            format!("in {} h", f.hours)
+        } else {
+            "when the forecast ends".to_string()
+        };
         return format!(
-            "{melt}: left alone, {}{kind} is still there in {HORIZON_HOURS} h.",
+            "{melt}: left alone, {}{kind} is still there {then}.",
             cm(r.left_cm)
         );
     }

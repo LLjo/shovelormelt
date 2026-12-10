@@ -8,6 +8,7 @@
 //! and settles the layers. The equations, constants and sources are in `docs/engine.md`.
 
 mod layer;
+mod processes;
 #[cfg(test)]
 mod tests;
 
@@ -193,6 +194,16 @@ impl Pack {
         }
     }
 
+    /// Puts `layer` under the pack, on the pavement.
+    pub fn put_under(&mut self, layer: Layer) {
+        let mut pack = Pack::of(layer);
+        for l in self.layers() {
+            pack.push(*l);
+        }
+        pack.albedo = self.albedo;
+        *self = pack;
+    }
+
     /// Advances the pack by one hour of `w`.
     pub fn step(&mut self, w: &HourWeather) -> StepReport {
         let mut report = StepReport::default();
@@ -297,89 +308,6 @@ impl Pack {
         self.layers[i].absorb(&upper);
         self.layers.copy_within(i + 2..self.len, i + 1);
         self.len -= 1;
-    }
-
-    /// Drops layers with no frozen mass left; their water goes to the layer below.
-    fn drop_empty_layers(&mut self) {
-        let mut kept = 0;
-        for i in 0..self.len {
-            let l = self.layers[i];
-            if l.frozen_kg_m2 > TRACE_KG_M2 {
-                self.layers[kept] = l;
-                kept += 1;
-            } else if kept > 0 {
-                self.layers[kept - 1].liquid_kg_m2 += l.liquid_kg_m2;
-            }
-        }
-        self.len = kept;
-    }
-
-    /// Melts up to `kg` from the top down. Returns what melted.
-    fn melt(&mut self, mut kg: f64, melt_cm: &mut f64) -> f64 {
-        let mut melted = 0.0;
-        for l in self.layers[..self.len].iter_mut().rev() {
-            if kg <= 0.0 {
-                break;
-            }
-            let m = kg.min(l.frozen_kg_m2);
-            if m <= 0.0 {
-                continue;
-            }
-            let share = m / l.frozen_kg_m2;
-            *melt_cm += l.thickness_m * share * 100.0;
-            l.thickness_m *= 1.0 - share;
-            l.refrozen_kg_m2 *= 1.0 - share;
-            l.frozen_kg_m2 -= m;
-            l.liquid_kg_m2 += m;
-            kg -= m;
-            melted += m;
-        }
-        melted
-    }
-
-    /// Freezes up to `kg` of liquid water from the top down. Returns what froze.
-    fn refreeze(&mut self, mut kg: f64) -> f64 {
-        let mut frozen = 0.0;
-        for l in self.layers[..self.len].iter_mut().rev() {
-            if kg <= 0.0 {
-                break;
-            }
-            let f = kg.min(l.liquid_kg_m2);
-            l.liquid_kg_m2 -= f;
-            l.frozen_kg_m2 += f;
-            l.refrozen_kg_m2 += f;
-            kg -= f;
-            frozen += f;
-        }
-        frozen
-    }
-
-    /// Lets water beyond each layer's capacity drain down. The bottom layer pools some on the
-    /// pavement; the rest runs off.
-    fn drain(&mut self) {
-        let mut carried = 0.0;
-        for i in (0..self.len).rev() {
-            let l = &mut self.layers[i];
-            l.liquid_kg_m2 += carried;
-            carried = (l.liquid_kg_m2 - l.capacity_kg_m2(i == 0)).max(0.0);
-            l.liquid_kg_m2 -= carried;
-        }
-    }
-
-    /// Settles each layer: its frozen density relaxes towards the maximum for cold or wet
-    /// snow (FSM's compaction option 0).
-    fn settle(&mut self, warm: bool) {
-        for l in &mut self.layers[..self.len] {
-            let target = if warm || l.liquid_kg_m2 > 0.0 {
-                MAX_DENSITY_WET_KG_M3
-            } else {
-                MAX_DENSITY_COLD_KG_M3
-            };
-            let rho = l.frozen_density_kg_m3();
-            if rho < target {
-                l.thickness_m = l.frozen_kg_m2 / (target - (target - rho) * SETTLE_KEEP);
-            }
-        }
     }
 }
 

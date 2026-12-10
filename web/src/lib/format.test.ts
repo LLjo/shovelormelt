@@ -92,6 +92,8 @@ describe('headline', () => {
 		expect(headline({ ...base, plan: [now, pass('2026-12-11T02:00:00+01:00')] }).detail).toBe(
 			'Then again tomorrow 02:00'
 		);
+		const three = [now, pass('2026-12-11T02:00:00+01:00'), pass('2026-12-11T10:00:00+01:00')];
+		expect(headline({ ...base, plan: three }).detail).toBe('Then again tomorrow 02:00 and 10:00');
 	});
 
 	it('shovel_later says when, relative to the local day', () => {

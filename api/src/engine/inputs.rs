@@ -6,7 +6,7 @@ use std::iter;
 use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, NaiveTime, Timelike, Utc};
 
 use super::HORIZON_HOURS;
-use crate::snowpack::{HourWeather, Pack, DEFAULT_WIND_MS, SWE_PER_SNOWFALL_CM};
+use crate::snowpack::{HourWeather, Layer, Pack, DEFAULT_WIND_MS, SWE_PER_SNOWFALL_CM};
 use crate::weather::{Forecast, Hour};
 
 /// A forecast, ready to plan on.
@@ -95,8 +95,9 @@ fn hour_weather(h: &Hour) -> HourWeather {
 }
 
 /// The pack at `start`: the depth reported at the forecast's first hour as settled snow,
-/// carried through the past hours' weather (so recent thaws and freezes show), then scaled to
-/// `current_cm`, the depth reported now.
+/// carried through the past hours' weather (so recent thaws and freezes show), then matched to
+/// `current_cm`, the depth reported now. Depth the past hours do not explain is settled snow
+/// underneath; scaling a thin pack up instead would turn a film of glaze into 10 cm of ice.
 fn spin_up(forecast: &Forecast, start: NaiveDateTime, current_cm: f64) -> Pack {
     let mut past = forecast.hours.iter().take_while(|h| h.time <= start);
     let mut pack = Pack::EMPTY;
@@ -106,7 +107,12 @@ fn spin_up(forecast: &Forecast, start: NaiveDateTime, current_cm: f64) -> Pack {
     for h in past {
         pack.step(&hour_weather(h));
     }
-    pack.scale_to_depth(current_cm);
+    let missing = current_cm - pack.depth_cm();
+    if missing > 0.0 {
+        pack.put_under(Layer::old_snow(missing));
+    } else {
+        pack.scale_to_depth(current_cm);
+    }
     pack
 }
 

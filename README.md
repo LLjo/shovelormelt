@@ -56,7 +56,7 @@ npm ci
 npm run dev     # http://localhost:5173
 ```
 
-The page calls the API at `PUBLIC_API_BASE` (default `https://api.shovelormelt.com`, see `web/.env.example`). It is inlined at build time. A dev server started without it calls the production API, and the page says "Can't reach Shovel or Melt" until that is deployed. Against a local API:
+The page calls the API at `PUBLIC_API_BASE` (default `https://api.shovelormelt.com`, see `web/.env.example`). It is inlined at build time. A dev server started without it calls the production API, and the page says "Can't reach Shovel or Melt" until that is deployed. `npm run check` and `npm run build` rewrite `.svelte-kit` with the environment they run in, and a running dev server picks that up, so run them with the same `PUBLIC_API_BASE` or restart the dev server afterwards. Against a local API:
 
 ```sh
 cd api && npx wrangler dev                          # API on http://localhost:8787

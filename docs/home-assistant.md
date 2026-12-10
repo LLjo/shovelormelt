@@ -77,21 +77,19 @@ This creates `sensor.next_shovel_time`. It is `unknown` when there is nothing to
 
 ## Automation: tell me when it is time to shovel
 
-This automation sends one notification when the planned time comes, and one right away when the plan turns into "shovel now". It sends nothing when the snow will melt. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
+This automation sends a notification when the first pass of the plan is due: when its time comes, or right away when a poll brings a plan that says "now". It sends nothing when the snow will melt. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
 
 ```yaml
 automation:
   - alias: "Snow: tell me when to shovel"
     triggers:
-      # The first pass of the plan is due.
-      - trigger: time
-        at: sensor.next_shovel_time
-      # The plan changed to "shovel now" (a planned time that is already here never fires above).
-      - trigger: state
-        entity_id: sensor.shovel_or_melt
-        to: "shovel_now"
+      # The next shovel time has come (or was already here when the plan arrived).
+      - trigger: template
+        value_template: >-
+          {% set at = states('sensor.next_shovel_time') %}
+          {{ at not in ['unknown', 'unavailable'] and as_datetime(at) <= now() }}
     conditions:
-      # One notification per pass, even when both triggers fire.
+      # At most one notification every 3 hours.
       - condition: template
         value_template: >-
           {{ this.attributes.last_triggered is none
@@ -103,9 +101,15 @@ automation:
           message: "{{ state_attr('sensor.shovel_or_melt', 'reason') }}"
 ```
 
-The `time` trigger fires at whatever time `sensor.next_shovel_time` holds when that time comes, so a plan that moves (the snow stops later than forecast) moves the notification with it. After a pass, the next poll plans the next one.
+A template trigger fires when its template turns true. This one is checked every minute (it uses `now()`) and whenever the sensor changes. So:
 
-Coming back from `unavailable` counts as a state change, so after an outage `shovel_now` can notify again. The 3-hour condition stops most repeats.
+- A plan that moves (the snow stops later than forecast) moves the notification with it.
+- A plan whose first pass is in the current hour notifies right after the poll that brings it. A pass up to 2 hours away already makes the verdict `shovel_now`, but the notification waits for the time itself.
+- While the same pass is due, the template stays true, so the polls that follow do not notify again. It fires again once the plan's next pass comes, or after a time with nothing to shovel.
+
+To be told 30 minutes early, compare `as_datetime(at) - timedelta(minutes=30) <= now()` instead.
+
+When the API is unreachable, the sensors become `unavailable` and then come back, which can notify again. The 3-hour condition stops most repeats.
 
 There is no confidence filter on purpose. `confidence` says how often the same plan (the same number of passes, each within 3 hours) wins when the forecast is a little off. In a long, heavy snowfall it is often low because the best times move around, not because you can skip shovelling. To skip shaky plans anyway, add:
 

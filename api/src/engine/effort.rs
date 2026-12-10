@@ -41,7 +41,7 @@ pub fn worth_clearing(pack: &Pack) -> bool {
 }
 
 /// Effort per kg of this layer, relative to pushing powder: 1 for powder, about 2–3 for wet,
-/// sticky or slushy snow, 4–5 for crust and over 10 for ice.
+/// sticky or slushy snow, 3–7 for crust and 7–12 for ice (12 for glaze).
 pub fn hardness(layer: &Layer) -> f64 {
     let lift = ((layer.density_kg_m3() - PUSH_DENSITY_KG_M3)
         / (LIFT_DENSITY_KG_M3 - PUSH_DENSITY_KG_M3))

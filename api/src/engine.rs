@@ -269,6 +269,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         current_cm: current_snow_cm,
         new_snow_cm: new_snow_next_24h_cm,
         peak_cm: depths.iter().copied().fold(0.0, f64::max),
+        hours: (times[window] - times[0]).num_hours(),
         max_temp_c: max_temperature(&future[..window]),
         clear_from: clear_from.map(|k| times[k]),
         melted: melted[..thaw]
@@ -293,9 +294,10 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
                 now: k == 0,
                 condition: p.condition,
                 depth_cm: p.depth_cm,
-                // It snowed in the hour before, and stays dry for a while after.
+                // It snowed in the hour before, and stays dry for a while after (past the
+                // window too: the forecast goes on).
                 snow_stops: snowing(k)
-                    && !(k + 1..=window.min(k + reason::SNOW_STOP_HOURS)).any(snowing),
+                    && !(k + 1..=weather.len().min(k + reason::SNOW_STOP_HOURS)).any(snowing),
             })
             .collect(),
         effort: scored.effort(),
