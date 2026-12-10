@@ -1,5 +1,6 @@
 //! The API end to end over Open-Meteo fixtures, checked against `openapi.json`.
 
+mod limits;
 mod plan;
 mod schema;
 
@@ -12,6 +13,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use serde_json::Value;
 
 use super::*;
+use crate::weather::{self, Forecast};
 use schema::{assert_documented, assert_valid};
 
 /// A real Open-Meteo response for Stockholm, 2026-12-09 to 2026-12-12 (UTC+1).
@@ -74,7 +76,7 @@ fn request(method: &str, path: &str, upstream: &impl Upstream, now: DateTime<Utc
     block_on(handle(method, &url, upstream, now))
 }
 
-fn get(path: &str, upstream: &Fixture) -> ApiResponse {
+fn get(path: &str, upstream: &impl Upstream) -> ApiResponse {
     request("GET", path, upstream, now())
 }
 
@@ -295,35 +297,6 @@ fn only_usable_upstream_answers_are_worth_caching() {
         usable_upstream(500, STOCKHOLM, now()).unwrap_err().code,
         "upstream_unavailable"
     );
-}
-
-// --- Rate limit ---
-
-#[test]
-fn rate_limited_is_a_documented_429() {
-    let r = rate_limited();
-    assert_error(&r, 429, "rate_limited");
-    assert_eq!(r.header("Retry-After"), Some("60"));
-    assert_documented("/v1/verdict", &r);
-    assert_documented("/v1/forecast", &r);
-}
-
-#[test]
-fn only_v1_counts_against_the_rate_limit() {
-    assert!(is_rate_limited_path("GET", "/v1/verdict"));
-    assert!(is_rate_limited_path("GET", "/v1/forecast"));
-    assert!(is_rate_limited_path("POST", "/v1/nope"));
-    assert!(!is_rate_limited_path("OPTIONS", "/v1/verdict"));
-    assert!(!is_rate_limited_path("GET", "/health"));
-    assert!(!is_rate_limited_path("GET", "/docs"));
-}
-
-#[test]
-fn the_rate_limit_matches_wrangler_toml() {
-    let toml = include_str!("../../wrangler.toml");
-    let simple = format!("simple = {{ limit = {RATE_LIMIT_PER_MINUTE}, period = 60 }}");
-    assert!(toml.contains(&simple), "wrangler.toml lacks {simple}");
-    assert!(toml.contains("name = \"RATE_LIMITER\""));
 }
 
 // --- Other routes ---

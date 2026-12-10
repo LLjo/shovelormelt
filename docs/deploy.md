@@ -8,13 +8,21 @@ Both halves run as Cloudflare Workers in account `acea55515c8762fc03a4e92d1d737c
 | `shovelormelt-web`          | `web/wrangler.deploy.toml`       | `https://shovelormelt.com` (custom domain)      |
 | `shovelormelt-www-redirect` | `web/www-redirect/wrangler.toml` | `https://www.shovelormelt.com`, 308 to the apex |
 
-Custom domains (`custom_domain = true`) make wrangler create the DNS record and certificate, so no manual DNS setup is needed. The API relies on the Workers Cache API, which only works on a custom domain, not on `*.workers.dev`. No KV, D1 or Pages is used.
+Custom domains (`custom_domain = true`) make wrangler create the DNS record and certificate, so no manual DNS setup is needed. The API relies on the Workers Cache API, which only works on a custom domain, not on `*.workers.dev`. The API also has one Durable Object class, `UpstreamBudget` (the daily cap below), created by the `[[migrations]]` entry in `api/wrangler.toml` on the first deploy. No KV, D1 or Pages is used.
 
 `web/wrangler.deploy.toml` is not called `wrangler.toml` on purpose: the SvelteKit Cloudflare adapter builds with `@cloudflare/vite-plugin`, which refuses to build when it finds a `wrangler.toml`. The adapter writes the Worker and its static assets to `web/.cloudflare/output/v1/workers/default/`, Wrangler refuses to deploy while `.cloudflare/` exists (it wants the `cf` CLI), so `npm run stage-deploy` moves the Worker and assets to `web/.deploy/` first, and `wrangler.deploy.toml` points there.
 
 ## Rate limit
 
 `/v1/*` is limited to 20 requests per 60 seconds per IP (`[[ratelimits]]` in `api/wrangler.toml`, mirrored by `RATE_LIMIT_PER_MINUTE` in `api/src/api.rs`; a test keeps them equal). Cloudflare's limiter is per location and eventually consistent, so it will not trip at exactly the 21st request: a burst can get a few more through, and a client spread over several locations has a separate count in each.
+
+## Daily cap on Open-Meteo calls
+
+The API calls Open-Meteo at most `UPSTREAM_DAILY_CAP` times per UTC day (cache misses only), counted by the `UpstreamBudget` Durable Object (see `api/README.md`). Production's cap is 8000 and the preview Worker's is 1000, so together they stay under Open-Meteo's free 10,000 a day. Past the cap, a location is answered from a cached copy up to 6 hours old (`X-Cache: STALE`) or with a 503 `daily_capacity` until 00:00 UTC; the web app then says it is busy today. The Worker logs `Open-Meteo calls today passed 80% of the daily cap` once a day when it gets close.
+
+To change the cap, edit `UPSTREAM_DAILY_CAP` under `[vars]` (or `[env.preview.vars]`) in `api/wrangler.toml` and deploy. For a one-off change without a deploy, set the variable in the dashboard (Workers, `shovelormelt-api`, Settings, Variables); the next deploy resets it to the value in `wrangler.toml`. Locally: `npx wrangler dev --var UPSTREAM_DAILY_CAP:3`.
+
+The deploy token's Workers Scripts: Edit scope covers the Durable Object and its migrations. A new migration needs a new `tag`; never edit one that has been deployed.
 
 ## HTTPS only
 

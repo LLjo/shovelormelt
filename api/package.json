@@ -3,7 +3,7 @@
 	"private": true,
 	"scripts": {
 		"dev": "wrangler dev",
-		"test": "node --test test/openapi.test.mjs test/e2e.test.mjs",
+		"test": "node --test --test-concurrency=1 test/openapi.test.mjs test/e2e.test.mjs test/cap.e2e.test.mjs",
 		"test:openapi": "node --test test/openapi.test.mjs"
 	},
 	"devDependencies": {

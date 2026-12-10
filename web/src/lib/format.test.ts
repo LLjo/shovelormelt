@@ -6,6 +6,7 @@ import {
 	dayClock,
 	formatCm,
 	formatEffort,
+	formatWait,
 	headline,
 	localParts,
 	parseTime,
@@ -179,6 +180,22 @@ describe('relativeClock', () => {
 	it('drops the day for today', () => {
 		expect(relativeClock('2026-12-10T18:00:00+01:00', base.generated_at)).toBe('18:00');
 		expect(relativeClock('nope', base.generated_at)).toBe('');
+	});
+});
+
+describe('formatWait', () => {
+	it.each([
+		[1, '1 s'],
+		[60, '60 s'],
+		[119.2, '120 s'],
+		[120, '2 min'],
+		[121, '3 min'],
+		[7199, '120 min'],
+		[7200, '2 h'],
+		[16595, '5 h'],
+		[86400, '24 h']
+	])('%d s is %s', (seconds, label) => {
+		expect(formatWait(seconds)).toBe(label);
 	});
 });
 

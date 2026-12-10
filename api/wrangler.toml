@@ -17,8 +17,23 @@ name = "RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 20, period = 60 }
 
+# Daily cap on Open-Meteo calls (cache misses), counted by the UpstreamBudget Durable Object in
+# src/budget.rs, one object per UTC date. Open-Meteo's free tier allows about 10,000 calls a day.
+[vars]
+UPSTREAM_DAILY_CAP = "8000"
+
+[[durable_objects.bindings]]
+name = "UPSTREAM_BUDGET"
+class_name = "UpstreamBudget"
+
+# Inherited by [env.preview]. Never edit a migration that has been deployed: add a new tag.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UpstreamBudget"]
+
 # Pull request previews: `wrangler deploy --env preview` uploads a separate Worker on workers.dev.
-# Bindings are not inherited by environments, so the rate limiter is declared again.
+# Bindings and vars are not inherited by environments, so they are declared again. The preview has
+# its own budget, kept small so that production and preview together stay under 10,000 a day.
 [env.preview]
 name = "shovelormelt-api-preview"
 workers_dev = true
@@ -28,3 +43,10 @@ routes = []
 name = "RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 20, period = 60 }
+
+[env.preview.vars]
+UPSTREAM_DAILY_CAP = "1000"
+
+[[env.preview.durable_objects.bindings]]
+name = "UPSTREAM_BUDGET"
+class_name = "UpstreamBudget"

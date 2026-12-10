@@ -6,7 +6,7 @@ Shovel or let it melt? Web app + public API that tells you when to shovel your s
 
 - `api/`: Rust Cloudflare Worker ([workers-rs](https://github.com/cloudflare/workers-rs)), the public API v1 (below).
   - `api/src/engine.rs`: pure shovel planner, forecast -> the plan with the least effort, and a verdict ([docs/engine.md](docs/engine.md)). `api/src/snowpack.rs`: the hourly snowpack simulation behind it. `api/src/weather.rs`: Open-Meteo URL and parser.
-  - `api/src/api.rs`: routing, validation and responses (pure, tested natively over fixtures); `api/src/lib.rs`: the Workers glue (rate limit, Cache API, CORS).
+  - `api/src/api.rs`: routing, validation and responses (pure, tested natively over fixtures); `api/src/lib.rs`: the Workers glue (rate limit, Cache API, daily cap on Open-Meteo calls, CORS).
 - `web/`: SvelteKit (Svelte 5, TypeScript strict) + Tailwind + DaisyUI, built for Cloudflare with `adapter-cloudflare`.
 
 ## Prerequisites
@@ -65,7 +65,7 @@ cd api && npx wrangler dev                          # API on http://localhost:87
 cd web && PUBLIC_API_BASE=http://localhost:8787 npm run dev
 ```
 
-Without cargo, `npm run mock-api` serves the API from a dependency-free mock on port 8787 (`PORT` to change it). Its answers are the real engine's for the fixture forecasts in `api/src/engine/scenarios.rs` (`web/scripts/mock-scenarios.json`), moved to today with "now" at 18:00 local. `MOCK_SCENARIO` picks the answer: `snow_until_afternoon` (default), `wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `heavy_snowfall`, `steady_freeze`, `no_snow`, or a verdict (`skip_it_melts`, `shovel_now`, `shovel_later`, `shovel_twice`). Errors: `rate_limited` (429), `upstream_invalid` (502), `forecast_stale` (503), `forecast_error` (verdict OK, forecast 502) or `slow` (3 s delay). After changing the engine, regenerate the answers with `cd api && cargo test -- --ignored write_web_mock`.
+Without cargo, `npm run mock-api` serves the API from a dependency-free mock on port 8787 (`PORT` to change it). Its answers are the real engine's for the fixture forecasts in `api/src/engine/scenarios.rs` (`web/scripts/mock-scenarios.json`), moved to today with "now" at 18:00 local. `MOCK_SCENARIO` picks the answer: `snow_until_afternoon` (default), `wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `heavy_snowfall`, `steady_freeze`, `no_snow`, or a verdict (`skip_it_melts`, `shovel_now`, `shovel_later`, `shovel_twice`). Errors: `rate_limited` (429), `upstream_invalid` (502), `forecast_stale` (503), `daily_capacity` (503 until 00:00 UTC, the busy-today state), `forecast_error` (verdict OK, forecast 502) or `slow` (3 s delay). After changing the engine, regenerate the answers with `cd api && cargo test -- --ignored write_web_mock`.
 
 ```sh
 cd web && MOCK_SCENARIO=wet_then_freeze npm run mock-api

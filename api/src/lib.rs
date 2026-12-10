@@ -1,4 +1,5 @@
 pub mod api;
+pub mod budget;
 pub mod engine;
 pub mod snowpack;
 pub mod weather;
@@ -45,6 +46,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 .var("OPEN_METEO_URL")
                 .map(|v| v.to_string())
                 .unwrap_or_else(|_| weather::OPEN_METEO_URL.to_string()),
+            cap: daily_cap(&env),
+            env: &env,
         };
         api::handle(&method, &url, &upstream, now).await
     };
@@ -98,6 +101,49 @@ async fn over_limit(req: &Request, env: &Env) -> bool {
     }
 }
 
+/// `UPSTREAM_DAILY_CAP`, or the default if it is missing or not a whole number.
+fn daily_cap(env: &Env) -> u32 {
+    let Ok(raw) = env.var(budget::CAP_VAR) else {
+        return budget::DEFAULT_DAILY_CAP;
+    };
+    budget::parse_cap(&raw.to_string()).unwrap_or_else(|| {
+        console_warn!(
+            "{} is not a whole number, using {}",
+            budget::CAP_VAR,
+            budget::DEFAULT_DAILY_CAP
+        );
+        budget::DEFAULT_DAILY_CAP
+    })
+}
+
+/// Asks today's [`budget::UpstreamBudget`] for one Open-Meteo call. Fails open, like the rate
+/// limiter: a missing binding or a failing object lets the call through.
+async fn take_upstream_call(env: &Env, now: DateTime<Utc>, cap: u32) -> bool {
+    let asked = async {
+        let stub = env
+            .durable_object(budget::BINDING)?
+            .get_by_name(&budget::day_key(now))?;
+        let mut response = stub
+            .fetch_with_str(&format!("https://budget/take?cap={cap}"))
+            .await?;
+        if response.status_code() != 200 {
+            return Err(worker::Error::RustError(format!(
+                "HTTP {}: {}",
+                response.status_code(),
+                response.text().await.unwrap_or_default()
+            )));
+        }
+        response.json::<budget::Take>().await
+    };
+    match asked.await {
+        Ok(take) => take.allowed,
+        Err(e) => {
+            console_warn!("the upstream budget failed, letting the call through: {e}");
+            true
+        }
+    }
+}
+
 fn into_response(r: ApiResponse) -> Result<Response> {
     let headers = Headers::new();
     for (name, value) in &r.headers {
@@ -113,29 +159,76 @@ fn into_response(r: ApiResponse) -> Result<Response> {
     Ok(response.with_status(r.status).with_headers(headers))
 }
 
-/// Open-Meteo behind the Workers Cache API, keyed by rounded coordinates.
-struct CachedOpenMeteo {
+/// Open-Meteo behind the Workers Cache API, keyed by rounded coordinates, and behind the daily
+/// budget of upstream calls.
+struct CachedOpenMeteo<'a> {
     /// What a forecast must still cover to be cached or reused.
     now: DateTime<Utc>,
     /// Origin of the incoming request; cache keys live under it.
     origin: String,
     base: String,
+    /// Upstream calls allowed per UTC day.
+    cap: u32,
+    env: &'a Env,
 }
 
-impl Upstream for CachedOpenMeteo {
+impl CachedOpenMeteo<'_> {
+    /// The cache key for `coords`: `kind` is `open-meteo` for the fresh copy, `open-meteo-stale`
+    /// for the one kept for when the daily cap is reached.
+    fn key(&self, kind: &str, coords: Coords) -> String {
+        format!("{}/__cache/{kind}/v1?{}", self.origin, coords.key())
+    }
+
+    /// A cached answer under `key` that can still back a verdict.
+    async fn cached(&self, cache: &Cache, key: &str) -> Option<Forecast> {
+        let mut hit = cache.get(key, false).await.ok().flatten()?;
+        let body = hit.text().await.ok()?;
+        api::usable_upstream(200, &body, self.now).ok()
+    }
+}
+
+/// Stores `body` under `key` for `ttl_seconds`. A failure only costs a later cache miss.
+async fn store(cache: &Cache, key: &str, body: &str, ttl_seconds: u32) {
+    let headers = Headers::new();
+    let cache_control = format!("public, max-age={ttl_seconds}");
+    let stored = headers
+        .set("Cache-Control", &cache_control)
+        .and_then(|_| Response::ok(body))
+        .map(|r| r.with_headers(headers));
+    match stored {
+        Ok(stored) => {
+            if let Err(e) = cache.put(key, stored).await {
+                console_warn!("caching the forecast failed: {e}");
+            }
+        }
+        Err(e) => console_warn!("caching the forecast failed: {e}"),
+    }
+}
+
+impl Upstream for CachedOpenMeteo<'_> {
     async fn forecast(
         &self,
         coords: Coords,
     ) -> std::result::Result<(Forecast, CacheStatus), ApiError> {
-        let key = format!("{}/__cache/open-meteo/v1?{}", self.origin, coords.key());
+        let fresh_key = self.key("open-meteo", coords);
+        let stale_key = self.key("open-meteo-stale", coords);
         let cache = Cache::default();
-        if let Some(mut hit) = cache.get(&key, false).await.ok().flatten() {
-            if let Ok(body) = hit.text().await {
-                if let Ok(forecast) = api::usable_upstream(200, &body, self.now) {
-                    console_log!("open-meteo cache HIT {}", coords.key());
-                    return Ok((forecast, CacheStatus::Hit));
-                }
+        if let Some(forecast) = self.cached(&cache, &fresh_key).await {
+            console_log!("open-meteo cache HIT {}", coords.key());
+            return Ok((forecast, CacheStatus::Hit));
+        }
+        // Only a call that reaches Open-Meteo counts against the daily cap.
+        if !take_upstream_call(self.env, self.now, self.cap).await {
+            if let Some(forecast) = self.cached(&cache, &stale_key).await {
+                console_log!("open-meteo daily cap reached, cache STALE {}", coords.key());
+                return Ok((forecast, CacheStatus::Stale));
             }
+            console_log!(
+                "open-meteo daily cap of {} reached, no stale copy of {}",
+                self.cap,
+                coords.key()
+            );
+            return Err(ApiError::daily_capacity(self.now));
         }
         console_log!("open-meteo cache MISS {}", coords.key());
 
@@ -152,20 +245,8 @@ impl Upstream for CachedOpenMeteo {
         // next request instead of being served for the whole TTL.
         let forecast = api::usable_upstream(response.status_code(), &body, self.now)?;
 
-        let headers = Headers::new();
-        let cache_control = format!("public, max-age={}", api::UPSTREAM_TTL_SECONDS);
-        let stored = headers
-            .set("Cache-Control", &cache_control)
-            .and_then(|_| Response::ok(body))
-            .map(|r| r.with_headers(headers));
-        match stored {
-            Ok(stored) => {
-                if let Err(e) = cache.put(&key, stored).await {
-                    console_warn!("caching the forecast failed: {e}");
-                }
-            }
-            Err(e) => console_warn!("caching the forecast failed: {e}"),
-        }
+        store(&cache, &fresh_key, &body, api::UPSTREAM_TTL_SECONDS).await;
+        store(&cache, &stale_key, &body, api::STALE_TTL_SECONDS).await;
         Ok((forecast, CacheStatus::Miss))
     }
 }

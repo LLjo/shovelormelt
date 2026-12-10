@@ -11,8 +11,9 @@
 // Scenarios: wet_then_freeze, powder_then_mild, melts, slush_then_snow, snow_until_afternoon
 // (default), heavy_snowfall, steady_freeze, no_snow. By verdict: skip_it_melts (melts), shovel_now
 // (steady_freeze), shovel_later (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow.
-// Errors: rate_limited, upstream_invalid, forecast_stale, slow (the default after 3 s),
-// forecast_error (verdict OK, forecast 502).
+// Errors: rate_limited, upstream_invalid, forecast_stale, daily_capacity (the daily cap of weather
+// service calls, until 00:00 UTC), slow (the default after 3 s), forecast_error (verdict OK,
+// forecast 502).
 
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -38,8 +39,20 @@ const DEFAULT = 'snow_until_afternoon';
 const ERRORS = {
 	rate_limited: [429, 'rate_limited', 'Too many requests. Try again in a minute.'],
 	upstream_invalid: [502, 'upstream_invalid', 'The weather service sent data we cannot use.'],
-	forecast_stale: [503, 'forecast_stale', 'The weather service has no forecast after now.']
+	forecast_stale: [503, 'forecast_stale', 'The weather service has no forecast after now.'],
+	daily_capacity: [
+		503,
+		'daily_capacity',
+		"Today's budget of weather service calls is used up; try again after 00:00 UTC."
+	]
 };
+
+/** Seconds until the next 00:00 UTC, like the API's `Retry-After` for `daily_capacity`. */
+function untilUtcMidnight() {
+	const now = new Date();
+	const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+	return Math.ceil((midnight - now.getTime()) / 1000);
+}
 
 /** RFC 3339 with the mock's +01:00 offset. */
 function local(ms) {
@@ -121,7 +134,8 @@ const server = createServer(async (req, res) => {
 	const error = ERRORS[SCENARIO];
 	if (error) {
 		const [status, code, message] = error;
-		const extra = status === 429 || status === 503 ? { 'Retry-After': '60' } : {};
+		const retryAfter = code === 'daily_capacity' ? untilUtcMidnight() : 60;
+		const extra = status === 429 || status === 503 ? { 'Retry-After': String(retryAfter) } : {};
 		return send(res, status, { error: code, message }, extra);
 	}
 	if (SCENARIO === 'forecast_error' && url.pathname === '/v1/forecast') {

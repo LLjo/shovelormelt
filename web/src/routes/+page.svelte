@@ -15,7 +15,7 @@
 	import LocationPicker from '#lib/components/LocationPicker.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import VerdictCard from '#lib/components/VerdictCard.svelte';
-	import { headline } from '#lib/format.ts';
+	import { formatWait, headline } from '#lib/format.ts';
 	import type { Place } from '#lib/geocode.ts';
 	import { loadPlace, savePlace } from '#lib/location.ts';
 	import { pageTitle } from '#lib/title.ts';
@@ -183,7 +183,7 @@
 							disabled={retryIn > 0}
 							onclick={retry}
 						>
-							{retryIn > 0 ? `Try again in ${retryIn} s` : 'Try again'}
+							{retryIn > 0 ? `Try again in ${formatWait(retryIn)}` : 'Try again'}
 						</button>
 					</div>
 				{/if}

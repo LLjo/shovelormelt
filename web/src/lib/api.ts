@@ -193,6 +193,14 @@ export function describeFailure(f: ApiFailure): FailureCopy {
 					retryAfterSeconds
 				};
 			}
+			if (f.code === 'daily_capacity') {
+				return {
+					title: "We're busy today",
+					detail:
+						"So many people are checking their snow that we've reached today's forecast limit. Please try again later.",
+					retryAfterSeconds
+				};
+			}
 			if (f.status >= 500) {
 				return {
 					title: 'The weather service is having trouble',

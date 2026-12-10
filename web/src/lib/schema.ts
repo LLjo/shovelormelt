@@ -19,6 +19,7 @@ export const ERROR_CODES = [
 	'upstream_unavailable',
 	'upstream_invalid',
 	'forecast_stale',
+	'daily_capacity',
 	'not_found',
 	'method_not_allowed'
 ] as const;
