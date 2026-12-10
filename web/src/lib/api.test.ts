@@ -49,6 +49,7 @@ const FORECAST = {
 	latitude: 59.33,
 	longitude: 18.07,
 	generated_at: '2026-12-10T12:00:00Z',
+	shoveled_at: null,
 	hourly_projection: [HOUR, { ...HOUR, time: '2026-12-10T15:00:00+01:00' }]
 };
 
@@ -95,6 +96,14 @@ describe('guards', () => {
 			true
 		);
 		expect(isVerdict({ ...(VERDICT_EXAMPLE as object), snow_condition_now: 'ice' })).toBe(true);
+		expect(
+			isVerdict({
+				...(VERDICT_EXAMPLE as object),
+				shoveled_at: '2026-12-10T08:00:00+01:00',
+				snowfall_since_shoveled_cm: 1.2
+			})
+		).toBe(true);
+		expect(isForecast({ ...FORECAST, shoveled_at: '2026-12-10T08:00:00+01:00' })).toBe(true);
 		expect(isForecast(FORECAST)).toBe(true);
 		expect(isForecast({ ...FORECAST, hourly_projection: [] })).toBe(true);
 	});
@@ -119,6 +128,12 @@ describe('guards', () => {
 				(v.plan = [{ at: 'x', expected_effort: 1, depth_cm: 2, condition: 'wet' }])
 		],
 		['an unknown snow condition', (v: Record<string, unknown>) => (v.snow_condition_now = 'x')],
+		['no shoveled_at echo', (v: Record<string, unknown>) => delete v.shoveled_at],
+		['a numeric shoveled_at', (v: Record<string, unknown>) => (v.shoveled_at = 1765000000)],
+		[
+			'a string snowfall since',
+			(v: Record<string, unknown>) => (v.snowfall_since_shoveled_cm = '1')
+		],
 		[
 			'an alternative without effort',
 			(v: Record<string, unknown>) => (v.alternatives = [{ plan: [] }])
@@ -133,6 +148,7 @@ describe('guards', () => {
 		expect(isForecast(null)).toBe(false);
 		expect(isForecast([])).toBe(false);
 		expect(isForecast({ ...FORECAST, hourly_projection: 'x' })).toBe(false);
+		expect(isForecast({ ...FORECAST, shoveled_at: 5 })).toBe(false);
 		expect(
 			isForecast({ ...FORECAST, hourly_projection: [{ ...HOUR, snow_depth_cm: Infinity }] })
 		).toBe(false);
@@ -175,6 +191,21 @@ describe('getVerdict / getForecast', () => {
 		const res = await getVerdict(59.33459, 18.0686, { fetch: f.fetch, base: BASE });
 		expect(f.calls).toEqual([`${BASE}/v1/verdict?lat=59.33&lon=18.07`]);
 		expect(res).toEqual({ ok: true, data: VERDICT_EXAMPLE });
+	});
+
+	it('sends shoveled_at, encoded, only when given', async () => {
+		const f = fakeFetch(async (url) =>
+			json(200, url.includes('forecast') ? FORECAST : VERDICT_EXAMPLE)
+		);
+		const at = '2026-12-10T08:00:00+01:00';
+		await getVerdict(59.33, 18.07, { fetch: f.fetch, base: BASE, shoveledAt: at });
+		await getForecast(59.33, 18.07, { fetch: f.fetch, base: BASE, shoveledAt: at });
+		await getVerdict(59.33, 18.07, { fetch: f.fetch, base: BASE, shoveledAt: null });
+		expect(f.calls).toEqual([
+			`${BASE}/v1/verdict?lat=59.33&lon=18.07&shoveled_at=2026-12-10T08%3A00%3A00%2B01%3A00`,
+			`${BASE}/v1/forecast?lat=59.33&lon=18.07&shoveled_at=2026-12-10T08%3A00%3A00%2B01%3A00`,
+			`${BASE}/v1/verdict?lat=59.33&lon=18.07`
+		]);
 	});
 
 	it('fetches the forecast', async () => {
@@ -288,6 +319,11 @@ describe('describeFailure', () => {
 
 	it.each([
 		[http(400), "That location doesn't look right", 'Try searching for a city instead.'],
+		[
+			{ ...http(400), code: 'invalid_shoveled_at' } as ApiFailure,
+			"That shovelling time doesn't look right",
+			'Pick a time within the last 72 hours.'
+		],
 		[http(429, 42), 'Too many requests', 'Please wait a moment and try again.'],
 		[
 			http(502),

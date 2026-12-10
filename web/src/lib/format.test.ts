@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlannedPass, Verdict } from './api.ts';
 import {
+	cleared,
 	clock,
 	confidence,
 	dayClock,
@@ -9,6 +10,7 @@ import {
 	formatWait,
 	headline,
 	localParts,
+	offsetOf,
 	parseTime,
 	passTimes,
 	relativeClock
@@ -72,6 +74,8 @@ const base: Verdict = {
 	confidence: 0.9,
 	current_snow_cm: 5,
 	new_snow_next_24h_cm: 0,
+	shoveled_at: null,
+	snowfall_since_shoveled_cm: null,
 	reason: ''
 };
 
@@ -231,4 +235,37 @@ describe('confidence', () => {
 		[0.59, 'Low confidence', 59],
 		[0, 'Low confidence', 0]
 	])('%d', (c, label, percent) => expect(confidence(c)).toEqual({ label, percent }));
+});
+
+describe('cleared', () => {
+	const at = (shoveled_at: string, since: number) => ({
+		...base,
+		shoveled_at,
+		snowfall_since_shoveled_cm: since
+	});
+
+	it('is null without a pass', () => {
+		expect(cleared(base)).toBeNull();
+		expect(cleared({ ...base, shoveled_at: 'garbage' })).toBeNull();
+	});
+
+	it('says when, in the local day of the verdict, and what fell since', () => {
+		// generated_at is 13:00 local on Thu the 10th.
+		expect(cleared(at('2026-12-10T08:00:00+01:00', 1))).toBe(
+			'Cleared at 08:00 · 1 cm fallen since'
+		);
+		expect(cleared(at('2026-12-09T22:30:00+01:00', 0.04))).toBe(
+			'Cleared yesterday at 22:30 · no snow since'
+		);
+		expect(cleared(at('2026-12-08T07:00:00+01:00', 12.34))).toBe(
+			'Cleared Tue at 07:00 · 12.3 cm fallen since'
+		);
+	});
+});
+
+describe('offsetOf', () => {
+	it('takes the first parseable time', () => {
+		expect(offsetOf([null, undefined, 'x', '2026-12-10T08:00:00-05:00', 'Z'])).toBe(-300);
+		expect(offsetOf([null])).toBeNull();
+	});
 });

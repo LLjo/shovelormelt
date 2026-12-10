@@ -15,6 +15,7 @@ export type SnowCondition = (typeof SNOW_CONDITIONS)[number];
 
 export const ERROR_CODES = [
 	'invalid_coordinates',
+	'invalid_shoveled_at',
 	'rate_limited',
 	'upstream_unavailable',
 	'upstream_invalid',
@@ -55,6 +56,10 @@ export interface Verdict {
 	confidence: number;
 	current_snow_cm: number;
 	new_snow_next_24h_cm: number;
+	/** The time the user cleared the snow, as the API assumed it; null when not given. */
+	shoveled_at: string | null;
+	/** Snowfall since `shoveled_at`; null without it. */
+	snowfall_since_shoveled_cm: number | null;
 	reason: string;
 }
 
@@ -74,6 +79,7 @@ export interface Forecast {
 	latitude: number;
 	longitude: number;
 	generated_at: string;
+	shoveled_at: string | null;
 	hourly_projection: ProjectedHour[];
 }
 
@@ -89,6 +95,8 @@ export const VERDICT_KEYS = [
 	'confidence',
 	'current_snow_cm',
 	'new_snow_next_24h_cm',
+	'shoveled_at',
+	'snowfall_since_shoveled_cm',
 	'reason'
 ] as const satisfies readonly (keyof Verdict)[];
 
@@ -121,6 +129,7 @@ export const FORECAST_KEYS = [
 	'latitude',
 	'longitude',
 	'generated_at',
+	'shoveled_at',
 	'hourly_projection'
 ] as const satisfies readonly (keyof Forecast)[];
 
@@ -178,6 +187,8 @@ export function isVerdict(x: unknown): x is Verdict {
 		isFiniteNumber(x.confidence) &&
 		isFiniteNumber(x.current_snow_cm) &&
 		isFiniteNumber(x.new_snow_next_24h_cm) &&
+		(x.shoveled_at === null || typeof x.shoveled_at === 'string') &&
+		(x.snowfall_since_shoveled_cm === null || isFiniteNumber(x.snowfall_since_shoveled_cm)) &&
 		typeof x.reason === 'string'
 	);
 }
@@ -203,6 +214,7 @@ export function isForecast(x: unknown): x is Forecast {
 		isFiniteNumber(x.latitude) &&
 		isFiniteNumber(x.longitude) &&
 		typeof x.generated_at === 'string' &&
+		(x.shoveled_at === null || typeof x.shoveled_at === 'string') &&
 		Array.isArray(x.hourly_projection) &&
 		x.hourly_projection.every(isProjectedHour)
 	);

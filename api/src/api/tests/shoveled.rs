@@ -15,6 +15,7 @@ fn shoveled_now_is_echoed_and_clears_the_ground() {
     assert_eq!(v["shoveled_at"], "2026-12-10T13:00:00+01:00");
     assert_eq!(v["snowfall_since_shoveled_cm"], 0.0);
     assert_eq!(v["current_snow_cm"], 0.0);
+    assert!(!r.body.contains("-0.0"), "{}", r.body);
     // The same forecast is asked for, whatever the pass.
     assert_eq!(upstream.asked.borrow().len(), 1);
     assert_eq!(upstream.asked.borrow()[0].key(), "lat=59.33&lon=18.07");

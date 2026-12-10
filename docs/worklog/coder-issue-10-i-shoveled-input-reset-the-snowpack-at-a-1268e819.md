@@ -32,3 +32,24 @@
   bare ground; monotonicity of cost in snowfall after `shoveled_at`.
 - API: garbage / > 72 h / future -> 400 JSON each; `now` echoes, empty is absent, 5 min skew is ok.
 - Web: `shoveled.ts` round-trip, expiry, per place, undo; schema sync; chart marker; format text.
+
+## Done
+
+- As planned. The spin-up still starts at midnight yesterday without a pass, so every existing
+  fixture (shaped like `past_days=1`, starting exactly there) and test gives the same answer;
+  `cargo test` (124) and the tester's suite pass unchanged apart from the tester's list of fields
+  allowed to be null (`tests/tester/common.rs`), which now has the two new ones.
+- `past_days=3`: the Open-Meteo answer goes from 96 to 144 hours, about 1.5 times the bytes (the
+  Stockholm fixture is 6.7 kB for 96 hours, so about 10 kB per location), cached as before. Parsing and the spin-up cost stay negligible next
+  to the planner's ensemble.
+- Query parsing moved to `src/api/query.rs` (`Coords`, `shoveled_at`) to keep `src/api.rs` under the
+  400-line cap. An unencoded `+` in `shoveled_at` (it arrives as a space) is read as `+`, for
+  hand-written Home Assistant templates.
+- An empty `f64` sum is `-0.0`: `snowfall_since_shoveled_cm` folds from `+0.0` (the e2e test caught
+  it as `-0` in JSON).
+- Web: the chart marks the clearing as a dotted accent line with its own legend entry; a badge in
+  the pass row overlapped pass 1 at 375 px, so it went. The time picker is `datetime-local` read in
+  the location's offset (from the forecast's times). A 400 `invalid_shoveled_at` (the API's clock
+  says the stored time expired) drops the stored time and refetches.
+- Mock API: `shoveled_at` is validated and echoed; the answer is the scenario's `shoveled` snapshot
+  (cleared at the snapshot's 18:00), so "fallen since" is always 0 there.

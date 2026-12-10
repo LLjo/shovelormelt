@@ -53,6 +53,22 @@ test('a verdict, then the same verdict from the cache', async () => {
 	assert.equal(upstream.calls.length, 1);
 });
 
+test('shoveled_at shares the cached forecast, is echoed, and a bad one is a 400', async () => {
+	const calls = upstream.calls.length;
+	const res = await fetch(`${base}/v1/verdict?lat=59.33&lon=18.07&shoveled_at=now`);
+	assert.equal(res.status, 200, await res.clone().text());
+	assert.equal(res.headers.get('x-cache'), 'HIT');
+	const verdict = await res.json();
+	assert.match(verdict.shoveled_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+	assert.equal(verdict.current_snow_cm, 0);
+	assert.equal(verdict.snowfall_since_shoveled_cm, 0);
+	assert.equal(upstream.calls.length, calls);
+
+	const old = await fetch(`${base}/v1/verdict?lat=59.33&lon=18.07&shoveled_at=2000-01-01T00:00:00Z`);
+	assert.equal(old.status, 400);
+	assert.equal((await old.json()).error, 'invalid_shoveled_at');
+});
+
 test('a bad upstream answer is not cached: the next call after recovery is a 200', async () => {
 	const cases = [
 		['stale', 503, 'forecast_stale'],

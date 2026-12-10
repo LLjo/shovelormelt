@@ -12,11 +12,14 @@ The engine is pure. It makes no network calls and never reads a clock: the calle
 
 `assess` trusts its input. Given NaN values or a forecast that ends before `now`, it still answers, and confidently. Callers run `check_usable` first: the API answers 502 for `Unusable::NonFinite` and 503 for `Unusable::NoFutureHours`.
 
-`assess_with` takes `Preferences`. Today that is one hook, `clear_by` ("the driveway must be clear by 07:30 every day"). The API always uses the defaults (no deadline). There is no UI for it yet.
+`assess_with` takes `Preferences`:
+
+- `shoveled_at`: the user cleared the snow at this time (the API's `shoveled_at`). See "The pack now" below.
+- `clear_by` ("the driveway must be clear by 07:30 every day"), a hook for later. The API never sets it, and there is no UI for it.
 
 ## Input
 
-`weather::forecast_url(lat, lon)` requests the hourly variables `temperature_2m, precipitation, rain, snowfall, snow_depth, shortwave_radiation, wind_speed_10m, dew_point_2m` with `past_days=1`, `forecast_days=3` and `timezone=auto`. `weather::parse_forecast` turns the response into a `Forecast`:
+`weather::forecast_url(lat, lon)` requests the hourly variables `temperature_2m, precipitation, rain, snowfall, snow_depth, shortwave_radiation, wind_speed_10m, dew_point_2m` with `past_days=3`, `forecast_days=3` and `timezone=auto`. Three past days let a user say they shovelled up to 72 hours ago. `weather::parse_forecast` turns the response into a `Forecast`:
 
 - Times stay in the location's local wall-clock time. `utc_offset_seconds` is kept alongside them.
 - `snow_depth` is converted from metres to cm. `snowfall` is already in cm.
@@ -28,7 +31,9 @@ In Open-Meteo, an hour's sums and its radiation cover the hour that *ends* at it
 
 ## How it fits together
 
-1. **The pack now** (`engine/inputs.rs`). The depth reported at the first forecast hour (midnight at the start of yesterday, with `past_days=1`) becomes settled snow. The simulation runs it through the past hours' weather, so a thaw yesterday shows up as wet snow or crust today. Then it is matched to the depth reported now. A pack deeper than that is scaled down, keeping its densities and its wet or frozen shares. Depth the past hours do not explain is added underneath as settled old snow: scaling a thin pack up instead would turn a film of glaze into 10 cm of ice. With no reported depth the pack is bare ground, and confidence is multiplied by `NO_DEPTH_CONFIDENCE` (0.7).
+1. **The pack now** (`engine/inputs.rs`). The depth reported at midnight at the start of yesterday (or at the forecast's first hour, if that is later) becomes settled snow. The simulation runs it through the past hours' weather, so a thaw yesterday shows up as wet snow or crust today. Then it is matched to the depth reported now. A pack deeper than that is scaled down, keeping its densities and its wet or frozen shares. Depth the past hours do not explain is added underneath as settled old snow: scaling a thin pack up instead would turn a film of glaze into 10 cm of ice. With no reported depth the pack is bare ground, and confidence is multiplied by `NO_DEPTH_CONFIDENCE` (0.7).
+
+   **A pass the user reports** (`Preferences::shoveled_at`) goes at the start of the hour it falls in, like `now`. The spin-up then starts at that hour if it is earlier than midnight yesterday, and the pass empties the pack the way a planned pass does: through `plan::replay`, so there is no second way of shovelling. The simulation carries on from bare ground, so what lies now is what fell, melted and froze since. The reported depth still counts the snow that was shovelled away, so the pack is not matched to it, `current_snow_cm` is the simulated depth, and the no-depth confidence factor does not apply. A pass before the forecast's first hour clears at that hour. The verdict echoes the time, and `snowfall_since_shoveled_cm` sums Open-Meteo's snowfall over the hours after the pass up to state 0.
 2. **Simulate** (`snowpack.rs`). The pack steps forward hour by hour.
 3. **Price** (`engine/effort.rs`). The effort to clear the pack at any hour, and the cost of leaving it on the ground.
 4. **Plan** (`engine/plan.rs`). Dynamic programming finds the plan of up to four passes with the lowest cost. It runs over 13 perturbed versions of the forecast and minimises the mean cost.
@@ -313,7 +318,7 @@ All times carry the location's UTC offset.
 
 ## Tests
 
-- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain on snow and on bare ground, settling at −10 °C, snow that melts just after the window, snow that goes on past the window, a `clear_by` deadline. `api/src/engine/tests/inputs.rs` covers the starting pack (a thaw yesterday, depth the past hours do not explain, missing depth) and forecasts with no hours ahead.
+- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain on snow and on bare ground, settling at −10 °C, snow that melts just after the window, snow that goes on past the window, a `clear_by` deadline. `api/src/engine/tests/inputs.rs` covers the starting pack (a thaw yesterday, depth the past hours do not explain, missing depth) and forecasts with no hours ahead. `api/src/engine/tests/shoveled.rs` covers a pass the user reports: shovelled now with no snow ahead is `no_snow`; shovelled 6 h ago with 5 cm since and a freeze ahead plans for the 5 cm only; before a long snowfall, only the starting depth changes; melt and refreeze go on after it.
 - `api/src/engine/tests/sanity.rs`: the monotonicity checks below (each plan's cost, the best plan's cost, the search against plans priced on their own), no pass on "0 cm", a colder forecast (in 0.5 °C steps) never turning "it stays" into "it melts", and the CPU budget.
 - `api/src/snowpack/tests.rs` checks the simulation on its own: density, settling, melt, refreeze, drainage, glaze.
 

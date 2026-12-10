@@ -199,6 +199,30 @@ export function headline(v: Verdict): Headline {
 	}
 }
 
+/** `"Cleared at 08:00 · 1 cm fallen since"`, `"Cleared yesterday at 22:00 · no snow since"`. */
+export function cleared(v: Verdict): string | null {
+	const t = v.shoveled_at === null ? null : parseTime(v.shoveled_at);
+	if (!t) return null;
+	const p = localParts(t.utcMs, t.offsetMinutes);
+	const hhmm = `${pad(p.hh)}:${pad(p.mm)}`;
+	const days = daysFrom(t, v.generated_at);
+	let when = `${weekday(p.weekday).slice(0, 3)} at ${hhmm}`;
+	if (days === 0) when = `at ${hhmm}`;
+	else if (days === -1) when = `yesterday at ${hhmm}`;
+	const since = v.snowfall_since_shoveled_cm ?? 0;
+	const fallen = Math.round(since * 10) > 0 ? `${formatCm(since)} fallen since` : 'no snow since';
+	return `Cleared ${when} · ${fallen}`;
+}
+
+/** The UTC offset of the first parseable time among `times`, in minutes; null if none. */
+export function offsetOf(times: (string | null | undefined)[]): number | null {
+	for (const iso of times) {
+		const t = iso ? parseTime(iso) : null;
+		if (t) return t.offsetMinutes;
+	}
+	return null;
+}
+
 export const CONDITION_LABELS: Record<SnowCondition, string> = {
 	powder: 'Powder',
 	wet: 'Wet snow',

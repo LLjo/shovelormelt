@@ -66,8 +66,8 @@ impl<'a> Inputs<'a> {
                 .hours
                 .iter()
                 .filter(|h| h.time > pass && h.time <= start)
-                .map(|h| h.snowfall_cm.max(0.0))
-                .sum()
+                // Folding from +0.0: an empty sum of f64 is -0.0.
+                .fold(0.0, |sum, h| sum + h.snowfall_cm.max(0.0))
         });
         let future: Vec<&Hour> = forecast.hours.iter().filter(|h| h.time > start).collect();
         let new_snow_next_24h_cm = future
