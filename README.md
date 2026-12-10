@@ -53,4 +53,4 @@ Imports from `src/lib` use the SvelteKit 3 subpath import `#lib/...` with the fi
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request: the API job runs fmt, clippy, test and `worker-build`; the web job runs lint, check, test and build. There is no deploy step.
+`.github/workflows/ci.yml` runs on every push and pull request: the API job runs fmt, clippy, test and `worker-build`; the web job runs lint, check, test and build. There is no deploy step.
