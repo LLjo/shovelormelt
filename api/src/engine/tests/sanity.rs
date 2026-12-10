@@ -5,28 +5,27 @@ use std::ops::Range;
 use std::thread;
 use std::time::{Duration as Elapsed, Instant};
 
-use super::super::effort::PASS_OVERHEAD_MIN;
+use super::super::effort::{
+    any_snow_or_slush, need, something_to_clear, without_snowfall, PASS_OVERHEAD_MIN,
+};
 use super::super::scenarios::*;
 use super::super::*;
 
-/// The best plan for `f`, as the planner scores it, and whether doing nothing competed.
-fn best(f: &Forecast) -> (plan::Scored, bool) {
+/// What the planner found for `f`.
+fn best(f: &Forecast) -> plan::Outcome {
     best_shoveled(f, None)
 }
 
 /// [`best`], the snow cleared at `shoveled_at`.
-fn best_shoveled(f: &Forecast, shoveled_at: Option<DateTime<Utc>>) -> (plan::Scored, bool) {
+fn best_shoveled(f: &Forecast, shoveled_at: Option<DateTime<Utc>>) -> plan::Outcome {
     let i = inputs::Inputs::new(f, now(), shoveled_at);
-    let may_leave = LeftAlone::new(&i.init, &i.weather, i.window).may_leave();
     let deadlines = vec![false; i.window + 1];
-    let outcome = plan::search(
+    plan::search(
         &i.init,
         &i.weather[..i.window],
         &i.weather[i.window..],
         &deadlines,
-        may_leave,
-    );
-    (outcome.best, may_leave)
+    )
 }
 
 /// What each of `plans` costs for `f`, as the planner prices it.
@@ -115,9 +114,9 @@ fn more_snowfall_never_lowers_the_total_effort() {
     for (name, f) in all() {
         let mut last = (0.0, 0.0);
         for k in [1.0, 1.2, 1.5, 2.0, 3.0] {
-            let (b, _) = best(&scaled_snowfall(&f, k));
-            // What the planner minimises, and all the shovelling it plans.
-            let (cost, effort) = (b.cost, b.effort());
+            let o = best(&scaled_snowfall(&f, k));
+            // The least any plan costs, and all the shovelling the chosen plan takes.
+            let (cost, effort) = (o.least_cost, o.best.effort());
             assert!(
                 cost >= last.0 - 1e-9,
                 "{name} x{k}: cost {cost} < {}",
@@ -144,13 +143,9 @@ fn more_snowfall_after_a_users_pass_never_lowers_the_cost() {
             for h in f.hours.iter_mut().filter(|h| h.time > local(10, 12)) {
                 h.snowfall_cm *= k;
             }
-            let (b, _) = best_shoveled(&f, Some(shoveled));
-            assert!(
-                b.cost >= last - 1e-9,
-                "{name} x{k}: cost {} < {last}",
-                b.cost
-            );
-            last = b.cost;
+            let cost = best_shoveled(&f, Some(shoveled)).least_cost;
+            assert!(cost >= last - 1e-9, "{name} x{k}: cost {cost} < {last}");
+            last = cost;
         }
     }
 }
@@ -190,12 +185,15 @@ fn every_plan_costs_more_with_more_future_snowfall() {
 }
 
 #[test]
-fn the_search_finds_the_cheapest_plan() {
+fn the_search_finds_the_cheapest_plan_and_chooses_within_its_rules() {
     on_all_cores(23_000..23_050, |seed| {
         for k in [1.0, 2.0] {
             let f = scaled_snowfall(&random_forecast(seed), k);
-            let (b, may_leave) = best(&f);
-            let plans = some_plans(seed, inputs::Inputs::new(&f, now(), None).window + 1, 100);
+            let o = best(&f);
+            let b = &o.best;
+            let i = inputs::Inputs::new(&f, now(), None);
+            let snowing = plan::snowing(&i.weather[..i.window], &i.weather[i.window..]);
+            let plans = some_plans(seed, i.window + 1, 100);
             let costs = plan_costs(&f, &plans);
             let own = plan_costs(&f, &[b.plan])[0];
             assert!(
@@ -203,14 +201,45 @@ fn the_search_finds_the_cheapest_plan() {
                 "seed {seed}: {own} != {}",
                 b.cost
             );
+            let waits = |p: &plan::Plan| {
+                (p.hours().iter()).all(|&h| snowing[h] != plan::StillFalling::Snow)
+            };
+            // The plan chosen passes only where the forecast as is has more than a trace of
+            // snow, ice or slush.
+            let on_snow = |p: &plan::Plan| {
+                let (before, _) = plan::replay(&i.init, &i.weather[..i.window], p);
+                before.iter().all(any_snow_or_slush)
+            };
+            assert!(on_snow(&b.plan), "seed {seed}: {:?}", b.plan.hours());
+            // Snow that, left alone, never needs a pass in the forecast as is is left.
+            let dry = i.weather[i.window..].iter().map(without_snowfall);
+            let (mut pack, mut light) = (i.init, !something_to_clear(&i.init));
+            for (k, w) in i.weather[..i.window].iter().copied().chain(dry).enumerate() {
+                pack.step(&w);
+                light &= k >= i.window || !something_to_clear(&pack);
+            }
+            let light = light && need(&pack) == 0.0;
+            assert!(!light || b.plan.is_empty(), "seed {seed}");
+            let within =
+                (1.0 + plan::LEAVE_WITHIN.max(plan::FEWER_WITHIN)) * (1.0 + plan::LATER_WITHIN);
             for (p, c) in plans.iter().zip(costs) {
-                if may_leave || !p.is_empty() {
-                    assert!(
-                        b.cost <= c + 1e-9,
-                        "seed {seed}: {:?} costs {c} < {}",
+                let at = || {
+                    format!(
+                        "seed {seed}: {:?} costs {c}, {:?} {}",
                         p.hours(),
+                        b.plan.hours(),
                         b.cost
-                    );
+                    )
+                };
+                assert!(o.least_cost <= c + 1e-9, "{}", at());
+                // The choice costs about as much as a plan on snow that waits for the snow to
+                // stop, or less; if it shovels while snow falls, it saves enough over that plan.
+                if waits(p) && on_snow(p) && !light {
+                    assert!(b.cost <= within * c + 1e-9, "{}", at());
+                    let enough = (plan::SNOWING_SAVING * c).min(PASS_OVERHEAD_MIN);
+                    if !waits(&b.plan) {
+                        assert!(b.cost <= c - enough + 1e-9, "{}", at());
+                    }
                 }
             }
         }
@@ -222,15 +251,18 @@ fn more_future_snowfall_never_lowers_the_cost_of_a_random_forecast() {
     let start = Instant::now();
     let found = on_all_cores(SEEDS, |seed| {
         let f = random_forecast(seed);
-        let (mut cost, mut effort, mut traded) = Default::default();
-        let mut last: Option<(f64, plan::Scored, bool)> = None;
+        let (mut cost, mut chosen, mut effort, mut traded) = Default::default();
+        let mut last: Option<(f64, plan::Outcome)> = None;
         for k in SNOWFALL_STEPS {
-            let (b, may_leave) = best(&scaled_snowfall(&f, k));
-            if let Some((lk, l, could_leave)) = &last {
+            let o = best(&scaled_snowfall(&f, k));
+            if let Some((lk, lo)) = &last {
+                let (l, b) = (&lo.best, &o.best);
                 let at = || {
                     format!(
-                        "seed {seed}, x{lk} -> x{k}: cost {:.2} -> {:.2}, effort {:.2} -> {:.2}, \
-                         plan {:?} -> {:?}",
+                        "seed {seed}, x{lk} -> x{k}: least cost {:.2} -> {:.2}, cost {:.2} -> \
+                         {:.2}, effort {:.2} -> {:.2}, plan {:?} -> {:?}",
+                        lo.least_cost,
+                        o.least_cost,
                         l.cost,
                         b.cost,
                         l.effort(),
@@ -239,13 +271,10 @@ fn more_future_snowfall_never_lowers_the_cost_of_a_random_forecast() {
                         b.plan.hours()
                     )
                 };
-                // More snow can rule out leaving it, never rule it in.
-                assert!(
-                    !may_leave || *could_leave,
-                    "leaving became a plan: {}",
-                    at()
-                );
-                Worst::see(&mut cost, drop(l.cost, b.cost), at);
+                Worst::see(&mut cost, drop(lo.least_cost, o.least_cost), at);
+                // The plan chosen can cost less once more snow makes a dearer, simpler plan
+                // give way to the cheapest: reported, not checked.
+                Worst::see(&mut chosen, drop(l.cost, b.cost), at);
                 // A plan that lets the snow lie longer can win with less shovelling, as long
                 // as its cost is higher. The same plan never takes less.
                 let effort_drop = drop(l.effort(), b.effort());
@@ -255,24 +284,33 @@ fn more_future_snowfall_never_lowers_the_cost_of_a_random_forecast() {
                     Worst::see(&mut traded, effort_drop, at);
                 }
             }
-            last = Some((k, b, may_leave));
+            last = Some((k, o));
         }
-        (cost, effort, traded)
+        (cost, chosen, effort, traded)
     });
-    let mut all = (Vec::new(), Vec::new(), Vec::new());
-    for (c, e, t) in found {
+    let mut all = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (c, h, e, t) in found {
         all.0.push(c);
-        all.1.push(e);
-        all.2.push(t);
+        all.1.push(h);
+        all.2.push(e);
+        all.3.push(t);
     }
-    let (cost, effort, traded) = (Worst::of(all.0), Worst::of(all.1), Worst::of(all.2));
+    let (cost, chosen, effort, traded) = (
+        Worst::of(all.0),
+        Worst::of(all.1),
+        Worst::of(all.2),
+        Worst::of(all.3),
+    );
     eprintln!(
-        "{} forecasts in {:?}. Worst drop of the best plan's cost: {:.2} % ({}); of its \
-         effort, same plan: {:.2} % ({}); of its effort, another plan: {:.2} % ({})",
+        "{} forecasts in {:?}. Worst drop of the least cost: {:.2} % ({}); of the chosen \
+         plan's cost: {:.2} % ({}); of its effort, same plan: {:.2} % ({}); of its effort, \
+         another plan: {:.2} % ({})",
         SEEDS.end - SEEDS.start,
         start.elapsed(),
         100.0 * cost.0,
         cost.1,
+        100.0 * chosen.0,
+        chosen.1,
         100.0 * effort.0,
         effort.1,
         100.0 * traded.0,
@@ -304,11 +342,12 @@ fn a_pass_is_never_on_0_cm() {
 }
 
 #[test]
-fn the_plan_clears_everything_unless_passes_run_out() {
+fn a_plan_that_shovels_clears_everything_unless_passes_run_out() {
+    // A plan that leaves the snow leaves its clearing for later: light snow is swept some day.
     for (name, f) in all() {
-        let (b, _) = best(&f);
+        let b = best(&f).best;
         assert!(
-            b.left_effort == 0.0,
+            b.plan.is_empty() || b.left_effort == 0.0,
             "{name}: {} effort left at the end",
             b.left_effort
         );

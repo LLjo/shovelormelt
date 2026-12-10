@@ -3,6 +3,7 @@
 
 export const VERDICT_KINDS = [
 	'no_snow',
+	'no_need',
 	'skip_it_melts',
 	'shovel_now',
 	'shovel_later',

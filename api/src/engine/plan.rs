@@ -7,19 +7,25 @@
 //! pack, and from bare ground after a pass at each hour), and the cheapest plan of up to
 //! [`MAX_PASSES`] passes is found by dynamic programming over them.
 //!
-//! The search runs on an ensemble of perturbed forecasts and picks the plan with the lowest
-//! mean cost: a plan that is cheap in most futures beats one that is cheapest in only one.
+//! The search runs on an ensemble of perturbed forecasts and prices each plan by its expected
+//! cost, each version weighted by how likely it is: a plan that is cheap in most futures beats
+//! one that is cheapest in only one.
 //!
-//! Which plans compete does not depend on how much snow falls: every plan on the grid, and
-//! doing nothing unless the forecast as is keeps snow to clear, which more snow only ever
-//! rules out. Each plan's cost only grows with the snow, so the cheapest one's does too.
+//! The cheapest plan of all is over every plan on the grid, and doing nothing, however much
+//! snow falls. Each plan's cost only grows with the snow, so the cheapest one's does too.
+//! The plan chosen passes only where the forecast as is has more than a trace of snow, ice
+//! or slush: it is the cheapest of those, unless a simpler one costs about the same (leaving it, [`LEAVE_WITHIN`],
+//! or fewer passes, [`FEWER_WITHIN`]), or the cheapest shovels while snow is still falling and
+//! saves too little over waiting for it to stop ([`SNOWING_SAVING`]), or waiting until
+//! flurries stop too costs about the same ([`LATER_WITHIN`]).
 
 mod segments;
 
 use crate::snowpack::{HourWeather, Pack};
 
 use super::effort::without_snowfall;
-use super::ensemble::{perturb, MEMBERS};
+use super::ensemble::{perturb, weights, MEMBERS};
+use super::TRACE_KG_M2;
 use segments::Tables;
 
 /// Most passes in a plan. More than two is already rare: the overhead of a pass rules it out
@@ -27,6 +33,23 @@ use segments::Tables;
 pub const MAX_PASSES: usize = 4;
 /// Plans with the same number of passes, each this many hours apart or less, are the same plan.
 pub const SIMILAR_HOURS: usize = 3;
+/// Snow has stopped once this many hours after it stay dry in the forecast as is; until then,
+/// it is still falling.
+pub const SNOW_STOP_HOURS: usize = 6;
+/// Leaving the snow is chosen when it costs at most this share more than the plan otherwise
+/// chosen: going out at all has to be worth it.
+pub const LEAVE_WITHIN: f64 = 0.1;
+/// Fewer passes are chosen when they cost at most this share more.
+pub const FEWER_WITHIN: f64 = 0.05;
+/// A plan that shovels while snow is still falling is chosen only when it saves this share of
+/// what the best plan that waits for the snow to stop costs, or a pass's overhead, whichever
+/// is less: a few minutes off a long storm count, a few seconds off a dusting do not.
+pub const SNOWING_SAVING: f64 = 0.2;
+/// A plan that waits until flurries stop too is chosen when it costs at most this share more.
+pub const LATER_WITHIN: f64 = 0.05;
+/// Efforts this close, as a share of the larger, are about the same. A rejected plan whose
+/// effort is this close to the chosen one's is not shown.
+pub const SAME_EFFORT: f64 = 0.1;
 /// Shovel passes, as states of the window: 0 is now, `k` is the end of the k-th hour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Plan {
@@ -107,45 +130,105 @@ pub const DEGRADE_RATIO: f64 = 1.25;
 /// What the search found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
+    /// The plan chosen: see the module docs.
     pub best: Scored,
-    /// Up to two rejected plans, not similar to each other. The first is the contrast that
-    /// best explains the choice: of waiting, going sooner and fewer passes, the one that
-    /// costs the most effort, else leaving it; or, when the best plan shovels nothing, the
-    /// cheapest plan that does. The second is the cheapest other one.
+    /// The cost of the cheapest plan of all, which `best` may not be.
+    pub least_cost: f64,
+    /// The rejected plan that best explains the choice: of waiting, going sooner and fewer
+    /// passes, the one that costs the most effort, else leaving it; or, when the best plan
+    /// shovels nothing, the cheapest plan that does.
+    pub contrast: Option<(Contrast, Scored)>,
+    /// Up to two rejected plans worth showing: the contrast, then the cheapest other one not
+    /// similar to it. A plan with about the same effort as `best` ([`SAME_EFFORT`]) is left
+    /// out: it differs in when the snow lies around, not in the work.
     pub alternatives: Vec<(Contrast, Scored)>,
-    /// Share of ensemble members whose own best plan is similar to `best`.
+    /// How likely it is that the forecast is one whose own choice is similar to `best`: the
+    /// weights of the ensemble members that agree.
     pub agreement: f64,
 }
 
 /// Searches the plans for `weather` (one entry per hour of the window) from `init`. `tail`
 /// is the rest of the forecast after the window, for snow still there when it ends.
 /// `deadlines[k]` marks the states by which the snow should be cleared; it has one more
-/// entry than `weather`. Doing nothing is a plan only `may_leave`.
+/// entry than `weather`.
 pub fn search(
     init: &Pack,
     weather: &[HourWeather],
     tail: &[HourWeather],
     deadlines: &[bool],
-    may_leave: bool,
 ) -> Outcome {
-    let (mean, member_best) = ensemble(init, weather, tail, deadlines);
-    let (plan, cost) = mean.best(MAX_PASSES, may_leave);
+    let snowing = snowing(weather, tail);
+    let (mean, member_best) = ensemble(init, weather, tail, deadlines, &snowing);
+    let (plan, cost) = mean.choose(&snowing);
     let best = mean.score(plan, cost);
-    let agreeing = member_best.iter().filter(|p| p.similar(&plan)).count();
+    let agreement = member_best
+        .iter()
+        .zip(weights())
+        .filter(|(p, _)| p.similar(&plan))
+        .map(|(_, w)| w)
+        .sum();
+    let (contrast, alternatives) = alternatives(&mean, &best);
     Outcome {
-        alternatives: alternatives(&mean, &best),
+        contrast,
+        alternatives,
+        least_cost: mean.least().1,
         best,
-        agreement: agreeing as f64 / MEMBERS.len() as f64,
+        agreement,
     }
 }
 
-/// The segment tables averaged over the ensemble, and each member's own best plan. Passes
-/// in alternatives go where the forecast as is has something to clear (`ok`).
+/// What is still to fall after a state, in the forecast as is, of snow that stops later in
+/// the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StillFalling {
+    /// Nothing: the next [`SNOW_STOP_HOURS`] are dry, or the snow goes on past the window and
+    /// has no stop to wait for.
+    Nothing,
+    /// Less than a trace ([`TRACE_KG_M2`]) until it stops: flurries, worth waiting for only
+    /// when that costs about the same ([`LATER_WITHIN`]).
+    Flurries,
+    /// A trace or more until it stops: a pass now pays for clearing what falls after it.
+    Snow,
+}
+
+/// Per state, what is still to fall. Snow is falling at a state when the forecast as is has
+/// snowfall in the [`SNOW_STOP_HOURS`] after it (the tail included), and it stops at the
+/// first later state where it is not.
+pub fn snowing(weather: &[HourWeather], tail: &[HourWeather]) -> Vec<StillFalling> {
+    let falls: Vec<f64> = weather
+        .iter()
+        .chain(tail)
+        .map(|w| w.snowfall_kg_m2.max(0.0))
+        .collect();
+    let falling = |k: usize| {
+        falls[k..(k + SNOW_STOP_HOURS).min(falls.len())]
+            .iter()
+            .any(|&s| s > 0.0)
+    };
+    let mut still = vec![StillFalling::Nothing; weather.len() + 1];
+    let mut start = 0;
+    for stop in (0..=weather.len()).filter(|&k| !falling(k)) {
+        for k in start..stop {
+            still[k] = if falls[k..stop].iter().sum::<f64>() >= TRACE_KG_M2 {
+                StillFalling::Snow
+            } else {
+                StillFalling::Flurries
+            };
+        }
+        start = stop + 1;
+    }
+    still
+}
+
+/// The segment tables averaged over the ensemble, each member weighted by how likely it is,
+/// and the plan each member would choose on its own. Passes in alternatives go where the
+/// forecast as is has more than a trace of snow (`ok`).
 fn ensemble(
     init: &Pack,
     weather: &[HourWeather],
     tail: &[HourWeather],
     deadlines: &[bool],
+    snowing: &[StillFalling],
 ) -> (Tables, Vec<Plan>) {
     let n = weather.len() + 1;
     assert_eq!(deadlines.len(), n, "one deadline flag per state");
@@ -154,7 +237,7 @@ fn ensemble(
     let mut member_best = Vec::with_capacity(MEMBERS.len());
     let mut perturbed = Vec::with_capacity(weather.len());
     let mut perturbed_tail = Vec::with_capacity(tail.len());
-    for (i, m) in MEMBERS.iter().enumerate() {
+    for (i, (m, w)) in MEMBERS.iter().zip(weights()).enumerate() {
         perturbed.clear();
         perturbed.extend(weather.iter().map(|w| perturb(w, m)));
         perturbed_tail.clear();
@@ -162,12 +245,13 @@ fn ensemble(
         tables.simulate(init, &perturbed, &perturbed_tail, deadlines);
         if i == 0 {
             mean.init_ok.clone_from(&tables.init_ok);
+            mean.leaves_no_pass = tables.leaves_no_pass;
+            mean.stays_light = tables.stays_light;
             mean.fresh_ok.clone_from(&tables.fresh_ok);
         }
-        member_best.push(tables.best(MAX_PASSES, true).0);
-        mean.add(&tables);
+        member_best.push(tables.choose(snowing).0);
+        mean.add(&tables, w);
     }
-    mean.scale(1.0 / MEMBERS.len() as f64);
     (mean, member_best)
 }
 
@@ -180,12 +264,15 @@ pub fn costs(
     deadlines: &[bool],
     plans: &[Plan],
 ) -> Vec<f64> {
-    let (mean, _) = ensemble(init, weather, tail, deadlines);
+    let (mean, _) = ensemble(init, weather, tail, deadlines, &snowing(weather, tail));
     plans.iter().map(|p| mean.cost(p)).collect()
 }
 
-/// The rejected plans worth showing next to `best`; see [`Outcome::alternatives`].
-fn alternatives(mean: &Tables, best: &Scored) -> Vec<(Contrast, Scored)> {
+/// The rejected plan that explains `best`, and those worth showing next to it; see
+/// [`Outcome::contrast`] and [`Outcome::alternatives`].
+type Rejected = (Option<(Contrast, Scored)>, Vec<(Contrast, Scored)>);
+
+fn alternatives(mean: &Tables, best: &Scored) -> Rejected {
     let plan = &best.plan;
     let mut found: Vec<(Contrast, Plan, f64)> = Vec::new();
     let mut add = |contrast, cheapest: Option<(Plan, f64)>| {
@@ -227,7 +314,7 @@ fn alternatives(mean: &Tables, best: &Scored) -> Vec<(Contrast, Scored)> {
         .or_else(|| scored.first())
         .cloned();
     let Some(lead) = lead else {
-        return Vec::new();
+        return (None, Vec::new());
     };
     let mut rest: Vec<(Contrast, Scored)> = scored
         .into_iter()
@@ -239,7 +326,14 @@ fn alternatives(mean: &Tables, best: &Scored) -> Vec<(Contrast, Scored)> {
         rest.extend(second.map(|(p, c)| (Contrast::Shovel, mean.score(p, c))));
     }
     rest.sort_by(|a, b| a.1.cost.total_cmp(&b.1.cost));
-    std::iter::once(lead).chain(rest).take(2).collect()
+    let effort = best.effort();
+    let shown = std::iter::once(&lead)
+        .chain(&rest)
+        .filter(|(_, s)| (s.effort() - effort).abs() > SAME_EFFORT * s.effort().max(effort))
+        .take(2)
+        .cloned()
+        .collect();
+    (Some(lead), shown)
 }
 
 /// The pack just before each pass of `plan`, in every version of the forecast: one list per
