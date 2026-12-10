@@ -32,11 +32,11 @@ use plan::{Outcome, Scored};
 pub use verdict::{Alternative, PlannedPass, ProjectedHour, Verdict, VerdictKind};
 
 /// Snow and ice need a shovel from this [`effort::load`] (kg/m² of frozen water, ice counting
-/// more): about 6 cm of fresh powder, 4 cm of Open-Meteo snowfall or 1 mm of ice. From half
+/// more): about 6 cm of fresh powder, 4 cm of Open-Meteo snowfall or 2 mm of ice. From half
 /// of it down ([`effort::NEED_FROM_KG_M2`]) it is not worth a pass: a broom will do.
 pub const CLEAR_FROZEN_KG_M2: f64 = 6.0;
 /// Less snow and ice than this [`effort::load`] is a trace, no snow to speak of: about 1 cm of
-/// fresh snow, 0.7 cm of Open-Meteo snowfall or a sixth of a millimetre of ice.
+/// fresh snow, 0.7 cm of Open-Meteo snowfall or a third of a millimetre of ice.
 pub const TRACE_KG_M2: f64 = 1.0;
 /// Shovel times are planned this far ahead.
 pub const HORIZON_HOURS: i64 = 48;

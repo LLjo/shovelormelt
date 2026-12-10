@@ -1,6 +1,6 @@
 # Engine: snowpack and shovel planner
 
-`api/src/engine.rs` answers one question for a location: when should I shovel, if at all? It simulates the snow on the ground hour by hour, prices every shovelling plan by the effort it takes, and picks the cheapest. That plan may be "don't shovel": the snow melts. The label, the times, the alternatives and the sentence in `reason` all follow from that plan. There is no rule per scenario.
+`api/src/engine.rs` answers one question for a location: when should I shovel, if at all? It simulates the snow on the ground hour by hour, prices every shovelling plan by the effort it takes, and picks the cheapest, or a simpler one that costs about the same. That plan may be "leave it": the snow melts, or it is too little to bother. The label, the times, the alternatives and the sentence in `reason` all follow from that plan. There is no rule per scenario.
 
 ```rust
 pub fn assess(forecast: &Forecast, now: DateTime<Utc>) -> Verdict
@@ -36,7 +36,7 @@ In Open-Meteo, an hour's sums and its radiation cover the hour that *ends* at it
    **A pass the user reports** (`Preferences::shoveled_at`) goes at the start of the hour it falls in, like `now`. The spin-up then starts at that hour if it is earlier than midnight yesterday, and the pass empties the pack the way a planned pass does: through `plan::replay`, so there is no second way of shovelling. The simulation carries on from bare ground, so what lies now is what fell, melted and froze since. The reported depth still counts the snow that was shovelled away, so the pack is not matched to it, `current_snow_cm` is the simulated depth, and the no-depth confidence factor does not apply. A pass before the forecast's first hour clears at that hour. The verdict echoes the time. `current_snow_cm` is then everything on the ground, all of it from after the pass; it is usually more than Open-Meteo's snowfall over those hours, because the model lays fresh snow down lighter than Open-Meteo's 7:1 ratio before it settles.
 2. **Simulate** (`snowpack.rs`). The pack steps forward hour by hour.
 3. **Price** (`engine/effort.rs`). The effort to clear the pack at any hour, and the cost of leaving it on the ground.
-4. **Plan** (`engine/plan.rs`). Dynamic programming finds the plan of up to four passes with the lowest cost. It runs over 13 perturbed versions of the forecast and minimises the mean cost.
+4. **Plan** (`engine/plan.rs`). Dynamic programming finds the plan of up to four passes with the lowest cost over 13 perturbed versions of the forecast, each weighted by how likely it is. A simpler plan wins a near tie, and a pass while snow is still falling has to save enough.
 5. **Explain** (`engine/reason.rs`). The label comes from the winning plan. The sentence compares it with the rejected plan that explains it best.
 
 ## Snowpack simulation
@@ -126,16 +126,24 @@ The wetness thresholds loosely follow the liquid water classes of Fierz et al. (
 
 ## What needs shovelling
 
-Snow and ice need shovelling from `CLEAR_FROZEN_KG_M2` = 1 kg/m² of frozen water: about 1 cm of fresh snow (at 100 kg/m³), 0.7 cm of Open-Meteo snowfall, or 1 mm of ice. Less is "too little to shovel". The rule goes by weight, not depth, for two reasons:
+How much snow and ice there is goes by its **load** (`effort::load`): its frozen mass in kg/m², with a refrozen layer counting up to 3 times (`CLEAR_FROZEN_KG_M2 / CLEAR_ICE_KG_M2`), by the square root of its refrozen share as in hardness. A thin glaze matters long before it is deep. Three levels:
 
-- **Settling is not melting.** Fresh powder at −10 °C settles from 1.5 cm to under 1 cm in two days without losing a gram. A depth rule called that "melted". By weight it is still there, so it is still shovelled.
-- **Ice counts.** 8 mm of freezing rain is under 1 cm thick but weighs 8 kg/m². A depth rule called that "no snow".
+| Load | | About |
+| --- | --- | --- |
+| under `TRACE_KG_M2` = 1 | a trace: "no snow" | 1 cm of fresh snow, 0.7 cm of Open-Meteo snowfall, 0.3 mm of ice |
+| from `NEED_FROM_KG_M2` = 3 | something to clear; less is not worth a pass, a broom will do | 3 cm of fresh powder, 2 cm of Open-Meteo snowfall, 1 mm of ice |
+| from `CLEAR_FROZEN_KG_M2` = 6 | it needs a shovel, in full | 6 cm of fresh powder, 4 cm of Open-Meteo snowfall, 2 mm of ice |
 
-So the only way snow goes from "needs shovelling" to "too little" is melting, and `skip_it_melts` always means melt.
+The levels go by weight, not depth, for two reasons:
 
-The line sorts the labels, the projection and the sentences. The costs the planner adds up have no line. What leaving snow costs grows with its weight: nothing up to `NEED_FROM_KG_M2` = 0.5 kg/m², in full from 1 kg/m², and in proportion between (`effort::need`). With a line, a plan's cost jumped as the snow crossed it, and a little more snowfall could move the crossing by an hour and make a plan cheaper. See [Monotonicity](#monotonicity).
+- **Settling is not melting.** Fresh powder at −10 °C settles from 2 cm to 1 cm in two days without losing a gram. By weight it is still there.
+- **Ice counts.** 8 mm of freezing rain is under 1 cm thick but weighs 8 kg/m².
 
-**Why 1 kg/m² and not 2–3.** A heavier line (2.5 kg/m², the weight of 1 cm of settled snow) breaks one of the product owner's examples. Snow left under the line after the last pass needs no pass of its own. So with snow falling until 15:00, the planner shovelled at 13:00 and left the last 2 cm of fluff (1.7 kg/m²) lying.
+Wet snow counts as its snow. Once it refreezes it counts as crust, so light wet snow before a freeze can become worth clearing.
+
+The levels sort the labels, the projection and the sentences. The costs the planner adds up have no line. What leaving snow costs grows with its load: nothing up to `NEED_FROM_KG_M2`, in full from `CLEAR_FROZEN_KG_M2`, in proportion between (`effort::need`). With a line, a plan's cost jumped as the snow crossed it, and a little more snowfall could move the crossing by an hour and make a plan cheaper. See [Monotonicity](#monotonicity).
+
+**Why 3 kg/m² and not 1.** At 1 kg/m² (about 1 cm), the product owner's Bollnäs forecast (2 cm of powder from midnight to 14:00, below freezing) got "Shovel tomorrow at 08:00", mid-snowfall, with leaving it costing the same. 2–3 cm of powder is walked and driven over, or swept. A heavier line used to make the planner shovel before the snow stopped, because what fell after the last pass was free; it now costs a sweep (see [Effort model](#effort-model)).
 
 ## Effort model
 
@@ -156,26 +164,26 @@ That gives 1 for powder, about 2–3 for wet, sticky or slushy snow, 3–7 for c
 
 ```
 work        = 1 · Σ_layers (mass · hardness) · (1 + depth_cm / 30)
-pass_effort = 15 + work
+pass_effort = 5 + 10 · min(1, load / 6) + work
 ```
 
-The 15 minutes are paid once per pass (getting ready, the tools, the edges). Deep snow is thrown, not pushed, so the load costs more than in proportion to depth. `clear_effort`, the effort shown for an hour in the projection, is `pass_effort` when there is something to shovel and 0 when there is too little.
+The overhead is paid once per pass (getting ready, the tools, the edges): a broom's 5 minutes over next to nothing, rising with the load to a shovel's 15 at `CLEAR_FROZEN_KG_M2`, `5 + 10 · min(1, load / 6)`. It rises less than in proportion, so two passes always cost more overhead than one over the same snow, and splitting snow into cheap sweeps never pays. Deep snow is thrown, not pushed, so the load costs more than in proportion to depth. `clear_effort`, the effort shown for an hour in the projection, is `pass_effort` from a trace up and 0 below.
 
-**Leaving** the snow costs a little every hour, `need · 0.5 · min(1, depth_cm / 10)` minutes, for walking through it and tracking it inside. `need` is 0 up to 0.5 kg/m², 1 from 1 kg/m², and linear between, so snow that is too little to shovel costs nothing. The nuisance is what makes "shovel once it stops" beat "shovel tomorrow" when the effort is the same.
+**Leaving** the snow costs a little every hour, `need · 0.5 · min(1, load / 10)` minutes, for walking through it and tracking it inside. `need` is 0 up to a load of 3, 1 from 6, and linear between, so snow not worth a pass costs nothing while it lies. Ice weighs in by its load, so a glaze costs while it lies even though it is thin.
 
-**What is left when the window ends** (`left_over`) is priced with the tail, the forecast's remaining hours, run without their snowfall. Snow that falls after the window is the next plan's concern. The snow costs its nuisance through the whole tail; once the tail melts it below 0.5 kg/m², that is nothing. Then, with `stays` = `need` at the end of the forecast:
+**What is left when the window ends** (`left_over`) is priced with the tail, the forecast's remaining hours, run without their snowfall. Snow that falls after the window is the next plan's concern. The snow costs its nuisance through the whole tail; once the tail melts it below a load of 3, that is nothing. Then, with `stays` = `need` at the end of the forecast:
 
 ```
 left_over = nuisance through the tail
           + stays       · (pass_effort at the end of the window + 24 h of its nuisance)
-          + (1 − stays) · work of what is left, its water drained
+          + (1 − stays) · a sweep: the overhead (a share of it under a trace) and the work, water drained
 ```
 
 - Snow that is still there when the forecast ends (`stays` = 1) is cleared then, as it was at the end of the window, after lying 24 more hours (`TAIL_HOURS`). So leaving snow that stays costs more than a pass at the end of the window.
-- Snow the tail melts (`stays` = 0) costs its nuisance until then and the `work` of the remainder without the overhead. The remainder will be cleared with the next snow, so it costs its share of a pass, not a pass of its own. If it cost nothing, the planner would shovel early to leave a free remainder. Its water drains away before then, so only the snow and ice count.
-- In between, the two blend. The pass is dearer than any remainder under 1 kg/m² (at most 12 minutes for 1 kg/m² of ice, against 15 minutes of overhead alone), so more snow never makes the blend cheaper.
+- Snow not worth a pass when the forecast ends (`stays` = 0) is swept away some day: a pass's overhead and its work, its water drained. Under a trace, a share of the overhead. So leaving light snow costs what sweeping it now does, and snow that falls after the last pass costs a sweep: a pass while it still snows pays for the snow after it. When the remainder cost nothing, the planner shovelled just before the snow stopped.
+- In between, the two blend.
 
-A pass costs its overhead even on bare ground. Plans that pass on nothing in every version of the forecast are never the cheapest, so they need no rule against them.
+A pass costs a broom's overhead even on bare ground. Plans that pass on nothing in every version of the forecast are never the cheapest, so they need no rule against them.
 
 With `Preferences::clear_by`, every daily deadline costs `need · 120` minutes (`DEADLINE_PENALTY_MIN`), for the snow still there. A pass at the deadline hour is in time.
 
@@ -204,15 +212,14 @@ best     = min(stay_from_now, min over a of pass[now → a] + on[MAX_PASSES − 
 
 Ties go to fewer, earlier passes. The search covers every plan of up to 4 passes on the hourly grid, in O(MAX_PASSES · n²).
 
-**Which plans compete.** Every plan on the grid, whatever the forecast: no hour is ruled out for having too little snow. Only one rule looks at the forecast:
+**Which plans compete.** Every plan on the grid, and leaving the snow, whatever the forecast: no hour is ruled out for having too little snow, so more snow cannot open a cheaper plan. A pass can then go where the forecast as is has almost nothing, when the colder versions have snow there: around 0 to 2 °C, where a degree or two turns rain into snow. The pass is described over the ensemble, like its effort (see [Verdict](#verdict)). Alternatives are for explaining, not choosing: each of their passes goes where the forecast as is has more than a trace. Otherwise "shovelling sooner" could mean shovelling bare ground.
 
-- **Leaving it all needs a melt.** The empty plan competes only when the forecast as is has no snow to clear in the window, or gets it below the line by the end of the forecast (`LeftAlone::may_leave` in `engine/left_alone.rs`, the same rule that sets `melt_by`). So `skip_it_melts` always has a `melt_by`, even when the melt comes after the window. Without the rule, leaving 8 mm of freezing rain on bare ground won, because three of the 13 versions turn it into plain rain, and thin ice costs almost no nuisance while it waits. More snow can only take the empty plan out, never put it in, so the rule cannot make the best plan cheaper. The monotonicity test checks that.
+**Choosing** (`Tables::choose`). The cheapest plan, with two exceptions, so that a plan that saves next to nothing does not win:
 
-Every other plan competes always, so that more snow cannot open a cheaper plan. Earlier versions only planned a pass where the forecast as is had 0.5 kg/m² or more. 10% more snowfall could then open an hour and a cheaper plan with it.
+- **Wait for the snow to stop.** A state is *snowing* when the forecast as is has snowfall in the 6 hours after it (`SNOW_STOP_HOURS`) and stops later in the window. A plan that passes at a snowing state competes only when it saves a meaningful amount over the cheapest plan that does not: 20 % of that plan's cost or a pass's overhead (15 minutes), whichever is less (`SNOWING_SAVING`). So 2 cm of powder is cleared after it stops, and a long storm still gets passes during it. Snow that goes on past the window has no stop to wait for.
+- **Ties go to the simpler plan.** Of the plans that compete, leaving the snow wins when it costs at most 10 % more (`LEAVE_WITHIN`), as long as it puts no pass off until after the forecast: the snow left alone melts or stays light. Otherwise fewer passes win when they cost at most 5 % more (`FEWER_WITHIN`).
 
-So a pass can go where the forecast as is has almost nothing, when the colder versions have snow there: around 0 to 2 °C, where a degree or two turns rain into snow. On 2,000 random forecasts, 88 plans had such a pass. The pass is then described over the ensemble, like its effort (see [Verdict](#verdict)).
-
-Alternatives are for explaining, not choosing, so they keep that rule: every pass of an alternative goes where the forecast as is has 0.5 kg/m² (`NEED_FROM_KG_M2`) or more. Otherwise "shovelling sooner" could mean shovelling bare ground.
+The plan chosen can cost a little more than the cheapest. The cheapest plan's cost is what [Monotonicity](#monotonicity) checks.
 
 **Why up to 4 passes.** The issue asked for 0 to 3. Each pass carries 15 minutes of overhead, so extra passes only win when a lot of snow falls: the `heavy_snowfall` fixture (45 cm of snowfall in 30 hours) gets three, and four-pass plans come close. With a cap of 3, a storm like that would sit at the cap, and the planner could not say whether another pass would help. A fourth pass costs the search one more row of the table, so it is cheap to allow. Snow that is still on the ground at the end is counted in the effort, and `reason` says so.
 
@@ -220,11 +227,11 @@ Alternatives are for explaining, not choosing, so they keep that rule: every pas
 
 `api/src/engine/ensemble.rs`. The search runs on 13 versions of the forecast: the forecast as is, plus every combination of temperature −1.5, −0.5, +0.5 and +1.5 °C with snowfall ×0.7, ×1.0 and ×1.3. Shifting the temperature also moves precipitation between rain and snow: the snow share of precipitation falls linearly from all snow at 0 °C to all rain at 2 °C, and the shift moves an hour's share by as much as it moves that line. Then snowfall is scaled. The tail is perturbed the same way.
 
-The tables are averaged over the 13 versions, and the plan is chosen on the averages: the plan with the lowest *expected* cost, so a plan that is cheap in most futures beats one that is cheapest in one. Each version's own best plan is found too. Two plans are **similar** when they have the same number of passes, each within 3 hours (`SIMILAR_HOURS`).
+The versions are weighted by how likely they are (`ensemble::weights`): each temperature offset as a normal error with a standard deviation of 1 °C (`TEMPERATURE_SD_C`) makes it, shared among its snowfall scales as one of 30 % (`SNOWFALL_SD`) does. The forecast as is stands alone for its offset, so it is the likeliest version (29 %), and the ±1.5 °C versions are the tails (19 % together, not 46 %). Equal weights let three warm versions, where light snow near −0.5 °C turns to sleet and then ice, pull a pass into the middle of the snowfall. The tables are averaged with these weights, and the plan is chosen on the averages: the plan with the lowest *expected* cost, so a plan that is cheap in most futures beats one that is cheapest in one. Each version's own choice is found too. Two plans are **similar** when they have the same number of passes, each within 3 hours (`SIMILAR_HOURS`).
 
 ```
 confidence = agreement × coverage × observed
-agreement  = share of the 13 versions whose own best plan is similar to the chosen one
+agreement  = the weight of the versions whose own choice is similar to the chosen one
 coverage   = 0.5 + 0.5 × min(1, hours in the window / 48)
 observed   = 1, or 0.7 when the forecast reports no snow depth
 ```
@@ -233,7 +240,7 @@ The web app shows 80 % or more as high, 60 % or more as medium, and anything low
 
 ### Alternatives
 
-`alternatives` lists up to two rejected plans. Plans similar to the chosen one are skipped. The candidates are:
+`alternatives` lists up to two rejected plans. Plans similar to the chosen one are skipped, and so are plans within 10 % of its effort (`SAME_EFFORT`): leaving 10 cm in a freeze means the same shovelling later, so it is no alternative to show. The candidates are:
 
 - **Wait**: the cheapest plan whose first pass comes once a pass costs 1.25 times (`DEGRADE_RATIO`) the chosen first pass, and more than 3 hours later.
 - **Sooner**: the cheapest plan whose first pass is more than 3 hours earlier.
@@ -241,7 +248,7 @@ The web app shows 80 % or more as high, 60 % or more as medium, and anything low
 - **Leave**: no passes.
 - **Shovel**: when the chosen plan is to leave the snow, the cheapest plan that shovels.
 
-The first alternative is the one `reason` compares against: of Wait, Sooner and Fewer, the one that costs the most effort (the strongest argument), else Leave or Shovel. The second is the cheapest remaining plan not similar to the first. An alternative's `expected_effort` is the mean effort of its passes plus clearing what is left at the end. It leaves out the nuisance of snow lying, so a rejected plan can show about the same effort as the chosen one.
+`reason` compares against the *contrast*: of Wait, Sooner and Fewer, the one that costs the most effort (the strongest argument), else Leave or Shovel. It is the first alternative unless its effort is too close to show; the reason still uses it ("left alone, 10 cm is still there in 48 h"). The second is the cheapest remaining plan not similar to the contrast. An alternative's `expected_effort` is the weighted mean effort of its passes plus clearing what is left at the end.
 
 ## Verdict
 
@@ -249,30 +256,32 @@ The label comes from the chosen plan:
 
 | `verdict` | When |
 | --- | --- |
-| `no_snow` | No passes, and too little to shovel now and in the whole window. |
-| `skip_it_melts` | No passes, and enough to shovel now or in the window. It melts before the forecast ends. |
+| `no_snow` | No passes, and a trace at most, now and in the whole window. |
+| `no_need` | No passes, and more than a trace: too little to bother (never a load of 3, a broom will do), or snow that stays and clearing it saves too little. |
+| `skip_it_melts` | No passes, and something to clear now or in the window. It melts to too little before the forecast ends. |
 | `shovel_now` | The first pass is within 2 hours (`SHOVEL_NOW_HOURS`). |
 | `shovel_later` | One pass, later. |
 | `shovel_twice` | Two or more passes, the first one later. |
 
-`melt_by` is set for `skip_it_melts` only. It is the time after the last state with something to shovel, so a melt that is followed by fresh snow does not count. When the snow is still there at the end of the window, it is the hour the tail melts it, which can be up to a day after the window.
+`melt_by` is set for `skip_it_melts` only. It is the time after the last state with something to clear (a load of 3 or more), so a melt that is followed by fresh snow does not count. When the snow is still there at the end of the window, it is the hour the tail melts it, which can be up to a day after the window.
 
-A pass is described the way it was priced, over the 13 versions: `plan[].expected_effort` and `plan[].depth_cm` are their means for the pack just before the pass. `plan[].condition` is the forecast as is, unless that has under 0.5 kg/m² to clear at the pass; then it is the condition most versions with something to clear have, the harder one on a tie. `depth_cm` is at least 0.1 cm (`MIN_PASS_DEPTH_CM`), and the sentences in `reason` give depths under 1 cm with a decimal, so no pass is ever "0 cm". The chart, `hourly_projection`, is the forecast as is. It can show less snow at a pass than the pass's `depth_cm`, or none: the pass is there for the colder versions. `plan[].snow_stops` is true when it snowed in the hour before the pass and the next 6 hours are dry (`SNOW_STOP_HOURS`): the web app then says "Shovel after 15:00", and otherwise "Shovel at 22:00".
+A pass is described the way it was priced, over the 13 versions: `plan[].expected_effort` and `plan[].depth_cm` are their means for the pack just before the pass. `plan[].condition` is the forecast as is, unless that has a trace at most at the pass; then it is the condition of the likeliest versions with more, the harder one on a tie. `depth_cm` is at least 0.1 cm (`MIN_PASS_DEPTH_CM`), and the sentences in `reason` give depths under 1 cm with a decimal, so no pass is ever "0 cm". The chart, `hourly_projection`, is the forecast as is. It can show less snow at a pass than the pass's `depth_cm`, or none: the pass is there for the colder versions. `plan[].snow_stops` is true when it snowed in the hour before the pass and the next 6 hours are dry (`SNOW_STOP_HOURS`): the web app then says "Shovel after 15:00", and otherwise "Shovel at 22:00".
 
 ## Reason
 
 `api/src/engine/reason.rs` builds one to three sentences from facts the simulation computed. Nothing in it knows the scenario names.
 
-- **When.** "now", "at 15:00", "tomorrow at 07:00". A pass with `snow_stops` is "after 15:00, when the snow stops".
+- **When.** "now", "at 15:00", "tomorrow at 07:00". A pass with `snow_stops` is "after 15:00, when the snow stops", and "when the snow stops and before it freezes" when waiting turns it to crust.
 - **Why**, from the first alternative:
   - Wait: "Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then." The "because" names the condition the snow turns into, or "more snow falls on top" when it is deeper.
-  - Sooner, naming every pass of the alternative: "Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00."
+  - Sooner, naming every pass of the alternative: "Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00." When going sooner takes a little less effort but saves too little: "Shovelling tomorrow at 10:00 saves little, as snow keeps falling until tomorrow 14:00."
   - Fewer: "Shovelling only twice takes about as long, but lets up to 37 cm pile up in between."
   - Leave: "It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h." When the tail melts it, "It would melt by Sat 21:00, but lying there until then costs more than clearing it."
   - "before it freezes" or "while it is still powder" is added to a first pass when waiting turns the snow into crust or out of powder.
 - **Effort wording.** Two or more times the effort: "3× the effort". From 1.45: "1.5× the effort". From 1.1: "40% more effort". Below that, the alternative "saves nothing" or "takes about as long".
 - **Skip.** "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it. That saves up to about 35 min of shovelling." Each heat source behind at least 10 % of the melt is named.
 - **No snow.** "No snow on the ground, and what falls in the next 48 h is too little to shovel."
+- **No need** (`reason/leaving.rs`, with the skip and no-snow sentences). "About 3 cm of light powder — a broom will do, or just leave it." Ice: "About 0.1 cm of ice — too little to shovel, so leave it." More than a broom's worth: "About 3 cm of slush is still there in 48 h, but clearing it costs about as much as leaving it, so leave it."
 - Snow still on the ground when the window ends adds "Even so, about 12 cm is still on the ground in 48 h."
 
 ## Output
@@ -283,27 +292,21 @@ A pass is described the way it was priced, over the 13 versions: `plan[].expecte
 {
   "verdict": "shovel_later",
   "plan": [
-    { "at": "2026-12-10T23:00:00+01:00", "expected_effort": 27.73, "depth_cm": 4.85, "condition": "wet", "snow_stops": false }
+    { "at": "2026-12-10T22:00:00+01:00", "expected_effort": 29.91, "depth_cm": 5.44, "condition": "wet", "snow_stops": true }
   ],
   "snow_condition_now": null,
   "alternatives": [
     {
-      "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 42.49, "depth_cm": 4.72, "condition": "crust", "snow_stops": false }],
-      "expected_effort": 42.49
+      "plan": [{ "at": "2026-12-11T03:00:00+01:00", "expected_effort": 46.97, "depth_cm": 5.18, "condition": "crust", "snow_stops": false }],
+      "expected_effort": 46.97
     },
-    {
-      "plan": [
-        { "at": "2026-12-10T19:00:00+01:00", "expected_effort": 17.89, "depth_cm": 1.27, "condition": "wet", "snow_stops": false },
-        { "at": "2026-12-10T23:00:00+01:00", "expected_effort": 24.15, "depth_cm": 3.64, "condition": "wet", "snow_stops": false }
-      ],
-      "expected_effort": 42.05
-    }
+    { "plan": [], "expected_effort": 46.75 }
   ],
   "melt_by": null,
-  "confidence": 0.92,
+  "confidence": 0.97,
   "current_snow_cm": 0.0,
   "new_snow_next_24h_cm": 6.0,
-  "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then."
+  "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then."
 }
 ```
 
@@ -318,17 +321,20 @@ All times carry the location's UTC offset.
 
 ## Tests
 
-- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain on snow and on bare ground, settling at −10 °C, snow that melts just after the window, snow that goes on past the window, a `clear_by` deadline. `api/src/engine/tests/inputs.rs` covers the starting pack (a thaw yesterday, depth the past hours do not explain, missing depth) and forecasts with no hours ahead. `api/src/engine/tests/shoveled.rs` covers a pass the user reports: shovelled now with no snow ahead is `no_snow`; shovelled 6 h ago with 5 cm since and a freeze ahead plans for the 5 cm only; before a long snowfall, only the starting depth changes; melt and refreeze go on after it.
-- `api/src/engine/tests/sanity.rs`: the monotonicity checks below (each plan's cost, the best plan's cost, the search against plans priced on their own), no pass on "0 cm", a colder forecast (in 0.5 °C steps) never turning "it stays" into "it melts", and the CPU budget.
+- `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `light_powder` (Bollnäs-like: 2 cm of powder from midnight to 14:00, `no_need`), `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain on snow (one pass after the glaze: clearing the snow first leaves the glaze to chip off, as much work) and on bare ground, settling at −10 °C, snow that melts just after the window, snow that goes on past the window, a `clear_by` deadline. `api/src/engine/tests/inputs.rs` covers the starting pack (a thaw yesterday, depth the past hours do not explain, missing depth) and forecasts with no hours ahead. `api/src/engine/tests/shoveled.rs` covers a pass the user reports: shovelled now with no snow ahead is `no_snow`; shovelled 6 h ago with 5 cm since and a freeze ahead plans for the 5 cm only; before a long snowfall, only the starting depth changes; melt and refreeze go on after it.
+- `api/src/engine/tests/leave_it.rs`: Open-Meteo's real answer for Bollnäs (`api/fixtures/open-meteo-bollnas.json`, fetched 2026-12-10: 3 cm on the ground, 1.9 cm more from midnight to 14:00) gets one pass after 14:00, never while it snows, from the afternoon before to the last hours of the snowfall; `light_powder` is `no_need`; light snow in a freeze is left and more is shovelled; a thin glaze counts; on random forecasts, no alternative shown takes about the plan's effort.
+- `api/src/engine/tests/sanity.rs`: the monotonicity checks below (each plan's cost, the cheapest plan's cost, the search against plans priced on their own, and the choice within its rules), no pass on "0 cm", a colder forecast (in 0.5 °C steps) never turning "it stays" into "it melts", and the CPU budget.
 - `api/src/snowpack/tests.rs` checks the simulation on its own: density, settling, melt, refreeze, drainage, glaze.
 
 ### Monotonicity
 
 More snow should never make the plan cheaper. That holds by construction, up to the snowpack:
 
-1. **A fixed set of plans.** Which plans compete does not depend on the snowfall (see [Planner](#planner)). The one rule that looks at the forecast, "leaving it all needs a melt", can only take the empty plan out as snow grows.
+1. **A fixed set of plans.** Which plans compete does not depend on the snowfall (see [Planner](#planner)): every plan on the grid, and leaving the snow.
 2. **No jumps in a plan's cost.** Nuisance, deadlines and what is left at the end grow with the snow's weight, without a line (see [What needs shovelling](#what-needs-shovelling)). A pass costs its overhead plus its work, whatever is there.
 3. So each plan's cost rises with the snowfall as long as more snowfall means more snow on the ground, and the cheapest of a fixed set rises with them.
+
+The plan *chosen* can cost less with more snow: when a dearer, simpler plan (leaving it, waiting for the snow to stop) gives way to the cheapest. That is the rules of [Choosing](#planner) at work, not a price going down, so the tests check the cheapest plan's cost and report the chosen one's.
 
 The third step is up to the simulation, and it holds only nearly. Two cases turned up:
 
@@ -337,22 +343,13 @@ The third step is up to the simulation, and it holds only nearly. Two cases turn
 
 `api/src/engine/tests/sanity.rs` checks this on random forecasts (`scenarios::random_forecast`: spells of 6 to 18 hours, dry, snowy or rainy, from −8 to +6 °C, over a random depth). It multiplies the snowfall of the hours after now by 1, 1.05, 1.1, 1.25, 1.5, 2 and 3 in turn, leaving the past as it is. What is checked is the cost, the number the planner minimises: effort plus the nuisance of snow lying around. A drop is measured against the cost, or against one pass's overhead (15 minutes) when the cost is smaller, so that a 10-second wobble on a 10-second cost does not count, and may be at most 2 %. No seed is left out.
 
-- `every_plan_costs_more_with_more_future_snowfall`: 200 forecasts (seeds 22,000 to 22,199), and for each, doing nothing, every one-pass plan and 200 random plans of two to four passes, priced on their own. Worst drop: 0.45 % (0.31 minutes).
-- `more_future_snowfall_never_lowers_the_cost_of_a_random_forecast`: the best plan for 2,000 forecasts (seeds 20,000 to 21,999; earlier versions were tuned looking at 0–299 and 1,000–1,599). The best plan's cost never dropped. The rule for leaving the snow never let the empty plan back in. The same plan's effort never dropped.
-- `the_search_finds_the_cheapest_plan`: the search's answer costs what the plan costs on its own, and no sampled plan is cheaper.
+- `every_plan_costs_more_with_more_future_snowfall`: 200 forecasts (seeds 22,000 to 22,199), and for each, doing nothing, every one-pass plan and 200 random plans of two to four passes, priced on their own. Worst drop: 0.58 % (seed 22,109, 0.19 minutes).
+- `more_future_snowfall_never_lowers_the_cost_of_a_random_forecast`: 2,000 forecasts (seeds 20,000 to 21,999; earlier versions were tuned looking at 0–299 and 1,000–1,599). The cheapest plan's cost never dropped, and the same plan's effort never dropped. The chosen plan's cost dropped by up to 16 % (seed 21,730: a pass at 40 h gives way to a cheaper one at 29 h), reported, not checked.
+- `the_search_finds_the_cheapest_plan_and_chooses_within_its_rules`: the search's answer costs what the plan costs on its own, no sampled plan is cheaper than the cheapest, and the choice keeps to the rules against every sampled plan that waits for the snow to stop.
 
-**Effort is not the objective.** With more snow, a plan that shovels less and lets the snow lie longer can win. Its cost is higher, its effort lower. On the 2,000 forecasts the largest such drop is 17 % (seed 20,766, ×1.05 to ×1.1: shovel now becomes shovel at the end of the window, cost +0.5 %, effort −17 %). So the test holds the effort to the tolerance only when the plan stays the same.
+**Effort is not the objective.** With more snow, a plan that shovels less and lets the snow lie longer can win. Its cost is higher, its effort lower. On the 2,000 forecasts the largest such drop is 15 % (seed 20,938, ×1.25 to ×1.5). So the test holds the effort to the tolerance only when the plan stays the same.
 
-On seeds the tests never ran:
-
-| Seeds | What | Worst drop |
-| --- | --- | --- |
-| 80,000–81,999 | best plan | none; effort of the same plan: none |
-| 40,000–41,999 | best plan | none |
-| 60,000–61,999 | best plan | 2.07 % (seed 61,078, layer merging, 0.31 minutes) |
-| 52,000–52,199 | every plan | 0.33 % (0.65 minutes) |
-| 30,000–30,199 | every plan | 0.64 % (0.41 minutes) |
-| 32,000–32,199 | every plan | none (31 % before the pool fix) |
+Before #12, on seeds the tests never ran (30,000–81,999), the worst drop of the best plan's cost was 2.07 % (seed 61,078, layer merging, 0.31 minutes) and of any plan's 0.64 %.
 
 The tests run in 2 s on 14 cores. `cargo test` builds with `opt-level = 1` (`[profile.test]` in `api/Cargo.toml`), which makes them about 7 times faster than unoptimised, and the sweeps spread their seeds over the cores.
 
@@ -364,8 +361,10 @@ On the Workers runtime, the WASM build under `wrangler dev` (workerd, release bu
 
 | Constant | Value | Source or reason |
 | --- | --- | --- |
-| `CLEAR_FROZEN_KG_M2` | 1 kg/m² of frozen water | About 1 cm of fresh snow or 1 mm of ice: below it, a path is walkable without shovelling. See [What needs shovelling](#what-needs-shovelling). |
-| `NEED_FROM_KG_M2` | 0.5 kg/m² | Leaving snow starts to cost from half of the line, in full from the line. Alternatives only shovel this much or more. |
+| `TRACE_KG_M2` | 1 kg/m² | Less is no snow to speak of: about 1 cm of fresh snow. See [What needs shovelling](#what-needs-shovelling). |
+| `NEED_FROM_KG_M2` | 3 kg/m² | Less is not worth a pass: about 3 cm of fresh powder, which the product owner leaves or sweeps. Leaving snow starts to cost from here. |
+| `CLEAR_FROZEN_KG_M2` | 6 kg/m² | Needs a shovel in full: twice `NEED_FROM_KG_M2`. |
+| `CLEAR_ICE_KG_M2` | 2 kg/m² | Ice needs a shovel from 2 mm: a refrozen layer counts up to 3 times its weight. A glaze matters long before it is deep. |
 | `MIN_PASS_DEPTH_CM` | 0.1 cm | A pass never shows less: a glaze of ice thinner than that shows 0.1 cm. |
 | `HORIZON_HOURS` | 48 h | Passes are planned this far ahead. Beyond that the forecast is too uncertain to plan on. |
 | `SHOVEL_NOW_HOURS` | 2 h | A first pass this soon is "shovel now". |
@@ -390,19 +389,23 @@ On the Workers runtime, the WASM build under `wrangler dev` (workerd, release bu
 | `WET_LIQUID`, `SLUSH_LIQUID` | 2 %, 15 % by mass | Loosely after Fierz et al. (2009). |
 | `CONDITION_MIN_SHARE` | 20 % | Our estimate. |
 | `MERGE_DENSITY_KG_M3`, `MAX_LAYERS` | 30 kg/m³, 8 | Bookkeeping: enough layers for a few days of weather. |
-| `PASS_OVERHEAD_MIN` | 15 min | Our estimate. |
+| `PASS_OVERHEAD_MIN`, `BRUSH_OVERHEAD_MIN` | 15 min, 5 min | Our estimates: a shovel's overhead, and a broom's over next to nothing. |
 | `MIN_PER_KG_M2` | 1 min per kg/m² | Pushing 50 kg of powder on 50 m². Tuned so that a 10 cm powder snowfall takes 25 to 40 minutes. |
 | `PUSH_DENSITY_KG_M3`, `LIFT_DENSITY_KG_M3` | 150, 400 kg/m³ | Our estimates. |
 | `LIFT_EXTRA`, `STICKY_EXTRA`, `ICE_EXTRA` | 1, 1, 10 | Our estimates. Ice is "far more costly than powder". |
 | `THROW_DEPTH_CM` | 30 cm | Our estimate. |
-| `NUISANCE_MIN_PER_H`, `NUISANCE_FULL_CM` | 0.5 min/h, 10 cm | Our estimates. Small, so that it breaks ties and never outweighs a pass. |
+| `NUISANCE_MIN_PER_H`, `NUISANCE_FULL_KG_M2` | 0.5 min/h, 10 kg/m² | Our estimates. Small, so that it breaks ties and never outweighs a pass. |
 | `TAIL_HOURS` | 24 h | Snow the forecast does not melt is cleared when it ends, after lying this much longer. Our estimate. |
 | `DEADLINE_PENALTY_MIN` | 120 min | Our estimate. Not used by the API yet. |
 | `MAX_PASSES` | 4 | See [Why up to 4 passes](#planner). |
 | `SIMILAR_HOURS` | 3 h | Plans this close count as the same plan, for confidence and alternatives. |
 | `DEGRADE_RATIO` | 1.25 | "Waiting" means waiting until a pass costs a quarter more. |
-| `SNOW_STOP_HOURS` | 6 h | "When the snow stops" needs this many dry hours after. |
+| `SNOW_STOP_HOURS` | 6 h | Snow has stopped once this many hours after stay dry; until then it is still falling. |
+| `SNOWING_SAVING` | 20 % or 15 min | The issue's "meaningful saving" for a pass while snow still falls. 15 minutes so that a long storm still gets passes during it. |
+| `LEAVE_WITHIN`, `FEWER_WITHIN` | 10 %, 5 % | Ties go to the simpler plan. Leaving it gets more room: going out at all has to be worth it. |
+| `SAME_EFFORT` | 10 % | Efforts this close are "about as long", and an alternative this close is not shown. |
 | Ensemble | ±0.5, ±1.5 °C; ×0.7, ×1.3 snowfall | The issue's suggested ranges. The rain/snow band is 0–2 °C. |
+| `TEMPERATURE_SD_C`, `SNOWFALL_SD` | 1 °C, 30 % | The weights of the versions: a forecast's error a day or two ahead, roughly. |
 | `NO_DEPTH_CONFIDENCE` | 0.7 | A missing snow depth makes the starting pack a guess. |
 
 ## Known limits
@@ -417,7 +420,9 @@ On the Workers runtime, the WASM build under `wrangler dev` (workerd, release bu
 - **A synthetic ensemble.** The 13 versions shift the whole forecast by the same amount. Real forecast errors grow with lead time and vary in timing. Open-Meteo's ensemble API would be better, at the cost of a second upstream request.
 - **Shovelling clears everything.** A pass leaves bare ground. No residue, no salt or sand, no snow piled at the edges.
 - **The horizon.** Passes are planned only on the hourly grid of the next 48 hours. Snow left at the end of the window is priced, not planned. The tail after the window runs without its snowfall, so snow that falls after the window and buries the old snow does not delay its melt in the model.
-- **A soft line.** Between 0.5 and 1 kg/m², leaving snow costs part of what leaving it costs above the line. The labels and the projection still use the line, so a plan can shovel snow the projection calls "too little to shovel", or leave snow it does not.
+- **Soft lines.** Between a load of 3 and 6, leaving snow costs part of what it costs above. The labels use the levels, so a plan can leave snow worth clearing when that costs about as much.
+- **Warmer is not always less work.** Light snow is now left, and a warmer spell can wet it so that it refreezes into ice worth clearing: on random forecasts, a forecast 4 °C warmer can shovel where 2 °C warmer skips.
+- **Rules on top of the cost.** The choice is the cheapest plan, unless a simpler one is within 10 % or 5 %, or the cheapest shovels while snow falls and saves too little. Near those edges a little more snow can change the plan, and the plan chosen can cost a little less with more snow (see [Monotonicity](#monotonicity)).
 - **Passes on snow the forecast barely has.** The plan follows the ensemble, so it can shovel at an hour when the forecast as is has almost no snow, and the chart shows less than the pass. See [Verdict](#verdict).
 - **Layer merging.** The pack keeps 8 layers and merges the two most alike when a ninth comes. Which two can change with a little more snow, and so can the effort: on random forecasts, up to 2 % of a pass's overhead less for more snow. See [Monotonicity](#monotonicity).
 

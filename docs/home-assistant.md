@@ -30,8 +30,8 @@ This creates `sensor.shovel_or_melt`. Its state is the verdict:
 
 | State | Meaning |
 | --- | --- |
-| `no_snow` | A trace at most for the next 48 hours: about 1 cm of fresh snow, or a sixth of a millimetre of ice. |
-| `no_need` | There is snow and it stays, but it is not worth shovelling: under about 3 cm of light powder (a broom will do) or 1 mm of ice, or clearing it saves too little. |
+| `no_snow` | A trace at most for the next 48 hours: about 1 cm of fresh snow, or a third of a millimetre of ice. |
+| `no_need` | There is snow, but it is not worth shovelling: under about 3 cm of light powder (a broom will do) or 1 mm of ice, or snow that stays and costs about as much to clear as to leave. |
 | `skip_it_melts` | There is snow to clear, but it melts before shovelling pays off. `melt_by` says when. |
 | `shovel_now` | The first pass is now or within 2 hours. |
 | `shovel_later` | One pass, later. `plan` says when. |

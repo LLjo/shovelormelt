@@ -226,7 +226,7 @@
           "verdict": {
             "type": "string",
             "enum": ["no_snow", "no_need", "skip_it_melts", "shovel_now", "shovel_later", "shovel_twice"],
-            "description": "The plan in one word. `no_snow`: a trace at most for the next 48 h (about 1 cm of fresh snow, or a sixth of a millimetre of ice). `no_need`: there is snow and it does not melt, but the plan is to leave it: too little to bother (under about 3 cm of fresh powder or 1 mm of ice: a broom will do), or clearing it would save too little. `skip_it_melts`: there is snow to clear, and the plan is to leave it because it melts down to too little before the forecast ends (see `melt_by`). `shovel_now`: the first pass is within 2 hours. `shovel_later`: one pass, later. `shovel_twice`: two or more passes, the first one later than 2 hours from now."
+            "description": "The plan in one word. `no_snow`: a trace at most for the next 48 h (about 1 cm of fresh snow, or a third of a millimetre of ice). `no_need`: there is snow, and the plan is to leave it: too little to bother (under about 3 cm of fresh powder or 1 mm of ice: a broom will do), or snow that stays and would cost about as much to clear. `skip_it_melts`: there is snow to clear, and the plan is to leave it because it melts down to too little before the forecast ends (see `melt_by`). `shovel_now`: the first pass is within 2 hours. `shovel_later`: one pass, later. `shovel_twice`: two or more passes, the first one later than 2 hours from now."
           },
           "plan": {
             "type": "array",
