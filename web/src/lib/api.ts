@@ -2,8 +2,17 @@ import { PUBLIC_API_BASE } from '$app/env/public';
 
 // Types mirror `api/openapi.json`; `api.test.ts` keeps the key lists in sync with it.
 
-export const VERDICT_KINDS = ['shovel', 'melt_tonight', 'melt_soon', 'no_snow'] as const;
+export const VERDICT_KINDS = [
+	'no_snow',
+	'skip_it_melts',
+	'shovel_now',
+	'shovel_later',
+	'shovel_twice'
+] as const;
 export type VerdictKind = (typeof VERDICT_KINDS)[number];
+
+export const SNOW_CONDITIONS = ['powder', 'wet', 'slush', 'crust', 'ice'] as const;
+export type SnowCondition = (typeof SNOW_CONDITIONS)[number];
 
 export const ERROR_CODES = [
 	'invalid_coordinates',
@@ -16,11 +25,28 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
+/** One shovel pass. `expected_effort` is roughly minutes for a 50 m² driveway. */
+export interface PlannedPass {
+	at: string;
+	expected_effort: number;
+	depth_cm: number;
+	condition: SnowCondition;
+}
+
+/** A plan that lost. An empty `plan` means leaving the snow. */
+export interface Alternative {
+	plan: PlannedPass[];
+	expected_effort: number;
+}
+
 export interface Verdict {
 	latitude: number;
 	longitude: number;
 	generated_at: string;
 	verdict: VerdictKind;
+	plan: PlannedPass[];
+	snow_condition_now: SnowCondition | null;
+	alternatives: Alternative[];
 	melt_by: string | null;
 	confidence: number;
 	current_snow_cm: number;
@@ -35,6 +61,9 @@ export interface ProjectedHour {
 	rain_mm: number;
 	melt_cm: number;
 	snow_depth_cm: number;
+	swe_kg_m2: number;
+	condition: SnowCondition | null;
+	shovel_effort: number;
 }
 
 export interface Forecast {
@@ -49,6 +78,9 @@ export const VERDICT_KEYS = [
 	'longitude',
 	'generated_at',
 	'verdict',
+	'plan',
+	'snow_condition_now',
+	'alternatives',
 	'melt_by',
 	'confidence',
 	'current_snow_cm',
@@ -62,8 +94,23 @@ export const PROJECTED_HOUR_KEYS = [
 	'snowfall_cm',
 	'rain_mm',
 	'melt_cm',
-	'snow_depth_cm'
+	'snow_depth_cm',
+	'swe_kg_m2',
+	'condition',
+	'shovel_effort'
 ] as const satisfies readonly (keyof ProjectedHour)[];
+
+export const PLANNED_PASS_KEYS = [
+	'at',
+	'expected_effort',
+	'depth_cm',
+	'condition'
+] as const satisfies readonly (keyof PlannedPass)[];
+
+export const ALTERNATIVE_KEYS = [
+	'plan',
+	'expected_effort'
+] as const satisfies readonly (keyof Alternative)[];
 
 export const FORECAST_KEYS = [
 	'latitude',
@@ -117,6 +164,28 @@ function isErrorCode(x: unknown): x is ErrorCode {
 	return ERROR_CODES.some((k) => k === x);
 }
 
+function isSnowCondition(x: unknown): x is SnowCondition {
+	return SNOW_CONDITIONS.some((k) => k === x);
+}
+
+export function isPlannedPass(x: unknown): x is PlannedPass {
+	return (
+		isRecord(x) &&
+		typeof x.at === 'string' &&
+		isFiniteNumber(x.expected_effort) &&
+		isFiniteNumber(x.depth_cm) &&
+		isSnowCondition(x.condition)
+	);
+}
+
+function isPlan(x: unknown): x is PlannedPass[] {
+	return Array.isArray(x) && x.every(isPlannedPass);
+}
+
+export function isAlternative(x: unknown): x is Alternative {
+	return isRecord(x) && isPlan(x.plan) && isFiniteNumber(x.expected_effort);
+}
+
 export function isVerdict(x: unknown): x is Verdict {
 	return (
 		isRecord(x) &&
@@ -124,6 +193,10 @@ export function isVerdict(x: unknown): x is Verdict {
 		isFiniteNumber(x.longitude) &&
 		typeof x.generated_at === 'string' &&
 		isVerdictKind(x.verdict) &&
+		isPlan(x.plan) &&
+		(x.snow_condition_now === null || isSnowCondition(x.snow_condition_now)) &&
+		Array.isArray(x.alternatives) &&
+		x.alternatives.every(isAlternative) &&
 		(x.melt_by === null || typeof x.melt_by === 'string') &&
 		isFiniteNumber(x.confidence) &&
 		isFiniteNumber(x.current_snow_cm) &&
@@ -140,7 +213,10 @@ export function isProjectedHour(x: unknown): x is ProjectedHour {
 		isFiniteNumber(x.snowfall_cm) &&
 		isFiniteNumber(x.rain_mm) &&
 		isFiniteNumber(x.melt_cm) &&
-		isFiniteNumber(x.snow_depth_cm)
+		isFiniteNumber(x.snow_depth_cm) &&
+		isFiniteNumber(x.swe_kg_m2) &&
+		(x.condition === null || isSnowCondition(x.condition)) &&
+		isFiniteNumber(x.shovel_effort)
 	);
 }
 

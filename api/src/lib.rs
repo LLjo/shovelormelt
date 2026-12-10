@@ -1,5 +1,6 @@
 pub mod api;
 pub mod engine;
+pub mod snowpack;
 pub mod weather;
 
 use chrono::{DateTime, Utc};

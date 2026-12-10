@@ -36,7 +36,7 @@
 		if (verdict.status === 'loading') return 'Checking the forecast…';
 		if (verdict.status === 'ready') {
 			const h = headline(verdict.data);
-			return h.when ? `${h.title}. Below 1 cm by ${h.when}.` : h.title;
+			return h.detail ? `${h.title}. ${h.detail}.` : h.title;
 		}
 		return '';
 	});
@@ -193,6 +193,8 @@
 						{forecast}
 						meltBy={verdict.status === 'ready' ? verdict.data.melt_by : null}
 						nowCm={verdict.status === 'ready' ? verdict.data.current_snow_cm : null}
+						nowCondition={verdict.status === 'ready' ? verdict.data.snow_condition_now : null}
+						plan={verdict.status === 'ready' ? verdict.data.plan : []}
 						{retryIn}
 						onretry={retry}
 					/>

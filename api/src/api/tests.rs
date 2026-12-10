@@ -1,5 +1,6 @@
 //! The API end to end over Open-Meteo fixtures, checked against `openapi.json`.
 
+mod plan;
 mod schema;
 
 use std::cell::RefCell;
@@ -68,7 +69,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-fn request(method: &str, path: &str, upstream: &Fixture, now: DateTime<Utc>) -> ApiResponse {
+fn request(method: &str, path: &str, upstream: &impl Upstream, now: DateTime<Utc>) -> ApiResponse {
     let url = Url::parse(&format!("https://api.shovelormelt.com{path}")).unwrap();
     block_on(handle(method, &url, upstream, now))
 }

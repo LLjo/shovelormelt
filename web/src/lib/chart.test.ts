@@ -17,7 +17,10 @@ function hours(n: number, depth: (i: number) => number): ProjectedHour[] {
 		snowfall_cm: 0,
 		rain_mm: 0,
 		melt_cm: 0,
-		snow_depth_cm: depth(i)
+		snow_depth_cm: depth(i),
+		swe_kg_m2: depth(i) * 2,
+		condition: depth(i) > 0 ? (i < 4 ? 'powder' : 'wet') : null,
+		shovel_effort: depth(i) >= 1 ? 15 + depth(i) * 3 : 0
 	}));
 }
 
@@ -136,5 +139,44 @@ describe('depthChart', () => {
 			)?.line
 		).toBe('M0,0L100,100');
 		expect(depthChart([], null, 3)).toBeNull();
+	});
+
+	it('marks each pass of the plan, numbered, with the time', () => {
+		const h = hours(48, melting);
+		const pass = (i: number) => ({
+			at: iso(START + i * 3_600_000),
+			expected_effort: 20,
+			depth_cm: 3,
+			condition: 'powder' as const
+		});
+		const c = depthChart(h, null, 5, { plan: [pass(-1), pass(9), pass(60)] });
+		// The pass now sits on "now"; the one beyond the window is dropped.
+		expect(c?.passes).toEqual([
+			{ x: 0, n: 1, label: 'Thu 13:00' },
+			{ x: 20.83, n: 2, label: 'Thu 23:00' }
+		]);
+		expect(c?.summary).toContain('Shovel at Thu 13:00, then Thu 23:00.');
+	});
+
+	it('bands the hours by condition, merging neighbours', () => {
+		const c = depthChart(hours(48, melting), null, 5, { nowCondition: 'powder' });
+		// Powder for "now" and hours 0-3, wet for 4-9, bare after.
+		expect(c?.bands).toEqual([
+			{ x: 0, width: 9.38, condition: 'powder' },
+			{ x: 9.38, width: 12.5, condition: 'wet' }
+		]);
+	});
+
+	it('keeps each point for the readout', () => {
+		const c = depthChart(hours(48, melting), null, 5, { nowCondition: 'powder' });
+		expect(c?.points[0]).toEqual({ x: 0, label: 'Now', cm: 5, condition: 'powder', effort: null });
+		expect(c?.points[1]).toEqual({
+			x: 2.08,
+			label: 'Thu 14:00',
+			cm: 5,
+			condition: 'powder',
+			effort: 30
+		});
+		expect(c?.points).toHaveLength(49);
 	});
 });

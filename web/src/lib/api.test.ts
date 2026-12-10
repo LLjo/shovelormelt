@@ -4,11 +4,14 @@ import {
 	describeFailure,
 	ERROR_CODES,
 	FORECAST_KEYS,
+	ALTERNATIVE_KEYS,
 	getForecast,
 	getVerdict,
 	isForecast,
 	isVerdict,
+	PLANNED_PASS_KEYS,
 	PROJECTED_HOUR_KEYS,
+	SNOW_CONDITIONS,
 	VERDICT_KEYS,
 	VERDICT_KINDS,
 	type ApiFailure
@@ -37,7 +40,10 @@ const HOUR = {
 	snowfall_cm: 0,
 	rain_mm: 0.8,
 	melt_cm: 0.4,
-	snow_depth_cm: 4.6
+	snow_depth_cm: 4.6,
+	swe_kg_m2: 9.2,
+	condition: 'wet',
+	shovel_effort: 31.5
 };
 const FORECAST = {
 	latitude: 59.33,
@@ -60,6 +66,15 @@ describe('openapi sync', () => {
 		);
 	});
 
+	it('PlannedPass and Alternative keys match the schema', () => {
+		expect([...PLANNED_PASS_KEYS].sort()).toEqual(
+			[...(schema('PlannedPass').required as string[])].sort()
+		);
+		expect([...ALTERNATIVE_KEYS].sort()).toEqual(
+			[...(schema('Alternative').required as string[])].sort()
+		);
+	});
+
 	it('Forecast keys match the schema', () => {
 		expect([...FORECAST_KEYS].sort()).toEqual(
 			[...(schema('Forecast').required as string[])].sort()
@@ -69,15 +84,17 @@ describe('openapi sync', () => {
 	it('verdict and error enums match the schema', () => {
 		expect(enumOf('Verdict', 'verdict')).toEqual([...VERDICT_KINDS]);
 		expect(enumOf('Error', 'error')).toEqual([...ERROR_CODES]);
+		expect(schema('SnowCondition').enum).toEqual([...SNOW_CONDITIONS]);
 	});
 });
 
 describe('guards', () => {
 	it('accept the OpenAPI example and a valid forecast', () => {
 		expect(isVerdict(VERDICT_EXAMPLE)).toBe(true);
-		expect(isVerdict({ ...(VERDICT_EXAMPLE as object), verdict: 'shovel', melt_by: null })).toBe(
+		expect(isVerdict({ ...(VERDICT_EXAMPLE as object), verdict: 'skip_it_melts', plan: [] })).toBe(
 			true
 		);
+		expect(isVerdict({ ...(VERDICT_EXAMPLE as object), snow_condition_now: 'ice' })).toBe(true);
 		expect(isForecast(FORECAST)).toBe(true);
 		expect(isForecast({ ...FORECAST, hourly_projection: [] })).toBe(true);
 	});
@@ -87,7 +104,18 @@ describe('guards', () => {
 		['a wrong enum', (v: Record<string, unknown>) => (v.verdict = 'maybe')],
 		['a NaN number', (v: Record<string, unknown>) => (v.confidence = NaN)],
 		['a string number', (v: Record<string, unknown>) => (v.current_snow_cm = '5')],
-		['a numeric melt_by', (v: Record<string, unknown>) => (v.melt_by = 1765000000)]
+		['a numeric melt_by', (v: Record<string, unknown>) => (v.melt_by = 1765000000)],
+		['a plan that is not a list', (v: Record<string, unknown>) => (v.plan = {})],
+		[
+			'a pass with an unknown condition',
+			(v: Record<string, unknown>) =>
+				(v.plan = [{ at: 'x', expected_effort: 1, depth_cm: 2, condition: 'mush' }])
+		],
+		['an unknown snow condition', (v: Record<string, unknown>) => (v.snow_condition_now = 'x')],
+		[
+			'an alternative without effort',
+			(v: Record<string, unknown>) => (v.alternatives = [{ plan: [] }])
+		]
 	])('reject a verdict with %s', (_, mutate) => {
 		const v: Record<string, unknown> = { ...(VERDICT_EXAMPLE as object) };
 		mutate(v);
@@ -101,6 +129,12 @@ describe('guards', () => {
 		expect(
 			isForecast({ ...FORECAST, hourly_projection: [{ ...HOUR, snow_depth_cm: Infinity }] })
 		).toBe(false);
+		expect(isForecast({ ...FORECAST, hourly_projection: [{ ...HOUR, condition: 'mush' }] })).toBe(
+			false
+		);
+		expect(isForecast({ ...FORECAST, hourly_projection: [{ ...HOUR, condition: null }] })).toBe(
+			true
+		);
 		const noRain: Record<string, unknown> = { ...HOUR };
 		delete noRain.rain_mm;
 		expect(isForecast({ ...FORECAST, hourly_projection: [noRain] })).toBe(false);
@@ -226,7 +260,7 @@ describe('getVerdict / getForecast', () => {
 	});
 
 	it('maps a 200 with a bad body or non-JSON to invalid_response', async () => {
-		const bad = fakeFetch(async () => json(200, { verdict: 'shovel' }));
+		const bad = fakeFetch(async () => json(200, { verdict: 'shovel_now' }));
 		const res = await getVerdict(1, 2, { fetch: bad.fetch, base: BASE });
 		expect(!res.ok && res.error.kind).toBe('invalid_response');
 		const text = fakeFetch(async () => new Response('not json', { status: 200 }));
