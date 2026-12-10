@@ -141,12 +141,21 @@ function endpoint(path: string, lat: number, lon: number, opts: RequestOptions):
 	return opts.shoveledAt ? `${url}&shoveled_at=${encodeURIComponent(opts.shoveledAt)}` : url;
 }
 
+/**
+ * A verdict from before `snowfall` reads as one with no spells of snow: the API deploys
+ * alongside the web app, and browsers may hold an older answer for 10 minutes.
+ */
+function isVerdictOrOlder(x: unknown): x is Verdict {
+	if (isRecord(x) && x.snowfall === undefined) x.snowfall = [];
+	return isVerdict(x);
+}
+
 export function getVerdict(
 	lat: number,
 	lon: number,
 	opts: RequestOptions = {}
 ): Promise<ApiResult<Verdict>> {
-	return getJson(endpoint('/v1/verdict', lat, lon, opts), isVerdict, opts);
+	return getJson(endpoint('/v1/verdict', lat, lon, opts), isVerdictOrOlder, opts);
 }
 
 export function getForecast(

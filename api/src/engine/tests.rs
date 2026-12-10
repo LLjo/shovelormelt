@@ -7,6 +7,7 @@ mod inputs;
 mod leave_it;
 mod sanity;
 mod shoveled;
+mod snowfall;
 
 use super::scenarios::*;
 use super::*;

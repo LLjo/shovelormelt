@@ -270,6 +270,8 @@ The label comes from the chosen plan:
 
 A pass is described the way it was priced, over the 13 versions: `plan[].expected_effort` and `plan[].depth_cm` are their means for the pack just before the pass. `plan[].condition` is the forecast as is, which has snow, ice or slush at every pass. `depth_cm` is at least 0.1 cm (`MIN_PASS_DEPTH_CM`), and the sentences in `reason` give depths under 1 cm with a decimal, so no pass is ever "0 cm". The chart, `hourly_projection`, is the forecast as is. It can show less snow at a pass than the pass's `depth_cm`, the mean over the versions. `plan[].snow_stops` is true when it snowed in the hour before the pass and the next 6 hours are dry (`SNOW_STOP_HOURS`): the web app then says "Shovel after 15:00", and otherwise "Shovel at 22:00".
 
+`snowfall` lists the snow that starts falling in the window, spell by spell (`plan::spells`): hours with snowfall in the forecast as is, fewer than 6 dry hours apart, so a spell stops where the planner has the snow stop, and a pass with `snow_stops` is at the end of one. A spell runs `from` the start of its first hour with snowfall `until` the end of its last; `until` is null when the forecast's last hour still has snowfall. Spells that add less than a trace (`TRACE_KG_M2`) are flurries and left out. `snowfall_cm` is the forecast's snowfall over the spell, and `depth_cm` the snow on the ground when it stops (or when the forecast ends) in the forecast as is, along the chosen plan (`plan::path`): snow a pass cleared before then does not count, so it is what the user sees then if they follow the plan. The web app's timeline says when the snow starts and stops from it.
+
 ## Reason
 
 `api/src/engine/reason.rs` builds one to three sentences from facts the simulation computed. Nothing in it knows the scenario names.
@@ -306,6 +308,9 @@ A pass is described the way it was priced, over the 13 versions: `plan[].expecte
     { "plan": [], "expected_effort": 46.75 }
   ],
   "melt_by": null,
+  "snowfall": [
+    { "from": "2026-12-10T18:00:00+01:00", "until": "2026-12-10T22:00:00+01:00", "snowfall_cm": 6.0, "depth_cm": 6.16 }
+  ],
   "confidence": 0.97,
   "current_snow_cm": 0.0,
   "new_snow_next_24h_cm": 6.0,
@@ -326,6 +331,7 @@ All times carry the location's UTC offset.
 
 - `api/src/engine/scenarios.rs` has fixture forecasts shaped like Open-Meteo answers: the product owner's six examples (`wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `snow_until_afternoon`, `heavy_snowfall`), plus `light_powder` (Bollnäs-like: 2 cm of powder from midnight to 14:00, `no_need`), `steady_freeze` and `no_snow`. `api/src/engine/tests.rs` checks that each gets the intuitive plan, and covers edge cases: a dusting, a melt followed by new snow, freezing rain on snow (one pass after the glaze: clearing the snow first leaves the glaze to chip off, as much work) and on bare ground, settling at −10 °C, snow that melts just after the window, snow that goes on past the window, a `clear_by` deadline. `api/src/engine/tests/inputs.rs` covers the starting pack (a thaw yesterday, depth the past hours do not explain, missing depth) and forecasts with no hours ahead. `api/src/engine/tests/shoveled.rs` covers a pass the user reports: shovelled now with no snow ahead is `no_snow`; shovelled 6 h ago with 5 cm since and a freeze ahead plans for the 5 cm only; before a long snowfall, only the starting depth changes; melt and refreeze go on after it.
 - `api/src/engine/tests/leave_it.rs`: Open-Meteo's real answer for Bollnäs (`api/fixtures/open-meteo-bollnas.json`, fetched 2026-12-10: 3 cm on the ground, 1.9 cm more from midnight to 14:00) gets one pass after 14:00, never while it snows, from the afternoon before to the last hours of the snowfall; `light_powder` is `no_need`; light snow in a freeze is left and more is shovelled; a thin glaze counts; on random forecasts, no alternative shown takes about the plan's effort; flurries on 8 or 15 cm do not put off the pass; rain that only colder versions turn into ice gets no pass; 1.5 and 2 cm of powder at −1 °C, which only the +1.5 °C versions turn into a glaze, are `no_need`.
+- `api/src/engine/tests/snowfall.rs`: the spells in `snowfall` start and stop where the planner has the snow stop (a pass with `snow_stops` ends one, on 100 random forecasts), six dry hours split a spell and five do not, flurries are left out, snow still falling when the forecast ends has no `until`, and the depth when it stops counts only what fell after the last pass.
 - `api/src/engine/tests/sanity.rs`: the monotonicity checks below (each plan's cost, the cheapest plan's cost, the search against plans priced on their own, and the choice within its rules), no pass on "0 cm", a colder forecast (in 0.5 °C steps) never turning "it stays" into "it melts", and the CPU budget.
 - `api/src/snowpack/tests.rs` checks the simulation on its own: density, settling, melt, refreeze, drainage, glaze.
 

@@ -1225,6 +1225,14 @@
           "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 25.29,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 45.0,
+              "until": "2026-12-12T00:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_twice"
         }
       },
@@ -1268,6 +1276,14 @@
         "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 25.29,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 45.0,
+            "until": "2026-12-12T00:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_twice"
       }
     },
@@ -2468,6 +2484,14 @@
           "reason": "About 3 cm of light powder — a broom will do, or just leave it.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 2.69,
+              "from": "2026-12-11T00:00:00+01:00",
+              "snowfall_cm": 2.0,
+              "until": "2026-12-11T14:00:00+01:00"
+            }
+          ],
           "verdict": "no_need"
         }
       },
@@ -2484,6 +2508,14 @@
         "reason": "About 3 cm of light powder — a broom will do, or just leave it.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 2.69,
+            "from": "2026-12-11T00:00:00+01:00",
+            "snowfall_cm": 2.0,
+            "until": "2026-12-11T14:00:00+01:00"
+          }
+        ],
         "verdict": "no_need"
       }
     },
@@ -3709,6 +3741,14 @@
           "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 11:00, so leave it. That saves up to about 35 min of shovelling.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 8.08,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 6.0,
+              "until": "2026-12-11T00:00:00+01:00"
+            }
+          ],
           "verdict": "skip_it_melts"
         }
       },
@@ -3750,6 +3790,14 @@
         "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 11:00, so leave it. That saves up to about 35 min of shovelling.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 8.08,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 6.0,
+            "until": "2026-12-11T00:00:00+01:00"
+          }
+        ],
         "verdict": "skip_it_melts"
       }
     },
@@ -4950,6 +4998,7 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [],
           "verdict": "no_snow"
         }
       },
@@ -4966,6 +5015,7 @@
         "reason": "No snow on the ground and none expected in the next 48 h.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [],
         "verdict": "no_snow"
       }
     },
@@ -6166,6 +6216,7 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [],
           "verdict": "no_snow"
         }
       },
@@ -6207,6 +6258,7 @@
         "reason": "Shovel now, while it is still powder. Waiting until tomorrow 06:00 means 35% more effort, because it gets wet and heavy by then.",
         "shoveled_at": null,
         "snow_condition_now": "powder",
+        "snowfall": [],
         "verdict": "shovel_now"
       }
     },
@@ -7439,6 +7491,14 @@
           "reason": "Shovel tomorrow after 00:00, when the snow stops. Shovelling at 19:00 and again Fri after 00:00 means 23% more effort, as snow keeps falling until tomorrow 00:00.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 8.08,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 6.0,
+              "until": "2026-12-11T00:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_later"
         }
       },
@@ -7494,6 +7554,14 @@
         "reason": "Shovel now, before it freezes, and again Fri after 00:00, when the snow stops. Waiting until 22:00 means 1.6× the effort, because it freezes into a crust by then.",
         "shoveled_at": null,
         "snow_condition_now": "slush",
+        "snowfall": [
+          {
+            "depth_cm": 8.08,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 6.0,
+            "until": "2026-12-11T00:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_now"
       }
     },
@@ -8722,6 +8790,14 @@
           "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling at 22:00 and again Fri after 15:00 means 15% more effort, as snow keeps falling until tomorrow 15:00.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 17.31,
+              "from": "2026-12-10T20:00:00+01:00",
+              "snowfall_cm": 11.4,
+              "until": "2026-12-11T15:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_later"
         }
       },
@@ -8766,6 +8842,14 @@
         "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling at 22:00 and again Fri after 15:00 means 15% more effort, as snow keeps falling until tomorrow 15:00.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 17.31,
+            "from": "2026-12-10T20:00:00+01:00",
+            "snowfall_cm": 11.4,
+            "until": "2026-12-11T15:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_later"
       }
     },
@@ -9966,6 +10050,7 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [],
           "verdict": "no_snow"
         }
       },
@@ -9990,6 +10075,7 @@
         "reason": "Shovel now. It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h.",
         "shoveled_at": null,
         "snow_condition_now": "powder",
+        "snowfall": [],
         "verdict": "shovel_now"
       }
     },
@@ -11215,6 +11301,14 @@
           "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 6.16,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 6.0,
+              "until": "2026-12-10T22:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_later"
         }
       },
@@ -11256,6 +11350,14 @@
         "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 6.16,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 6.0,
+            "until": "2026-12-10T22:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_later"
       }
     }

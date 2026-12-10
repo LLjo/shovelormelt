@@ -37,6 +37,8 @@ pub struct Verdict {
     /// For [`VerdictKind::SkipItMelts`]: from this hour on, too little is left to clear
     /// ([`NEED_FROM_KG_M2`](super::effort::NEED_FROM_KG_M2)). It can be after the horizon, while the forecast lasts.
     pub melt_by: Option<DateTime<FixedOffset>>,
+    /// The snow that starts falling in the horizon, spell by spell, in order.
+    pub snowfall: Vec<Snowfall>,
     /// 0..=1: how likely the ensemble agrees with `plan`.
     pub confidence: f64,
     pub current_snow_cm: f64,
@@ -61,6 +63,24 @@ pub struct PlannedPass {
     pub condition: Condition,
     /// It snows until this pass and stays dry for a while after: "after 15:00".
     pub snow_stops: bool,
+}
+
+/// A spell of snowfall in the forecast as is, as the planner waits for it to stop: hours with
+/// snowfall, fewer than [`SNOW_STOP_HOURS`](super::plan::SNOW_STOP_HOURS) dry hours apart.
+/// Flurries, that add less than a trace ([`TRACE_KG_M2`](super::TRACE_KG_M2)), are left out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Snowfall {
+    /// The start of its first hour with snowfall: the current hour, or later.
+    pub from: DateTime<FixedOffset>,
+    /// When it stops: the end of its last hour with snowfall. `None` when it is still snowing
+    /// in the forecast's last hour.
+    pub until: Option<DateTime<FixedOffset>>,
+    /// The forecast's snowfall over the spell.
+    pub snowfall_cm: f64,
+    /// The snow on the ground when it stops (or when the forecast ends), in the forecast as
+    /// is, if `plan` is followed: what a pass cleared before then is gone. Fresh powder lies
+    /// deeper than its `snowfall_cm`, and wet snow shallower.
+    pub depth_cm: f64,
 }
 
 /// A plan the planner did not pick.

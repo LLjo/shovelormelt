@@ -5,7 +5,6 @@ import { dayClock, dayClockAt, formatCm, parseTime, round2 } from './format.ts';
 // The SVG stretches it to any size; the labels are HTML positioned by percent.
 
 export const WINDOW_HOURS = 48;
-export const THRESHOLD_CM = 1;
 const HOUR_MS = 3_600_000;
 const NICE_MAX = [2, 5, 10, 20, 50, 100, 200];
 const TICK_INDICES = [0, 12, 24, 36];
@@ -45,7 +44,6 @@ export interface DepthChart {
 	area: string;
 	line: string;
 	max: number;
-	thresholdY: number;
 	meltX: number | null;
 	passes: PassMark[];
 	/** When the user cleared the snow: at the last point at or before it, or the left edge. */
@@ -200,7 +198,6 @@ export function depthChart(
 		area,
 		line,
 		max,
-		thresholdY: yAt(THRESHOLD_CM),
 		meltX,
 		passes,
 		cleared,

@@ -29,7 +29,7 @@ use ensemble::weights;
 use inputs::{deadlines, local_start, Inputs};
 use left_alone::LeftAlone;
 use plan::{Outcome, Scored};
-pub use verdict::{Alternative, PlannedPass, ProjectedHour, Verdict, VerdictKind};
+pub use verdict::{Alternative, PlannedPass, ProjectedHour, Snowfall, Verdict, VerdictKind};
 
 /// Snow and ice need a shovel from this [`effort::load`] (kg/m² of frozen water, ice counting
 /// more): about 6 cm of fresh powder, 4 cm of Open-Meteo snowfall or 2 mm of ice. From half
@@ -159,11 +159,9 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         .chain(hourly_projection[..window].iter().map(|p| p.snow_depth_cm))
         .collect();
 
-    let snowing = |k: usize| k >= 1 && weather[k - 1].snowfall_kg_m2 > 0.0;
     // It snowed in the hour before, and stays dry for a while after (past the window too).
-    let snow_stops = |k: usize| {
-        snowing(k) && !(k + 1..=weather.len().min(k + plan::SNOW_STOP_HOURS)).any(snowing)
-    };
+    let spells = plan::spells(&weather);
+    let snow_stops = |k: usize| spells.iter().any(|s| s.end == k);
     let detail = |scored: &Scored| {
         let (before, left) = plan::replay(&init, &weather[..window], &scored.plan);
         let members = plan::replay_ensemble(&init, &weather[..window], &scored.plan);
@@ -197,6 +195,28 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         ..
     } = outcome;
     let (plan, best_left) = detail(&best);
+    // The snow that starts in the window, through the whole forecast, along the plan.
+    let along = plan::path(&init, &weather, &best.plan);
+    let snowfall = spells
+        .iter()
+        .filter(|s| s.start < window)
+        .filter(|s| {
+            weather[s.start..s.end]
+                .iter()
+                .map(|w| w.snowfall_kg_m2)
+                .sum::<f64>()
+                >= TRACE_KG_M2
+        })
+        .map(|s| Snowfall {
+            from: local(times[s.start]),
+            until: (s.end < weather.len()).then(|| local(times[s.end])),
+            snowfall_cm: future[s.start..s.end]
+                .iter()
+                .map(|h| h.snowfall_cm.max(0.0))
+                .sum(),
+            depth_cm: along[s.end].depth_cm(),
+        })
+        .collect();
     let others: Vec<(Vec<PlannedPass>, Pack)> =
         alternatives.iter().map(|(_, a)| detail(a)).collect();
 
@@ -292,6 +312,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         snow_condition_now: init.condition(),
         alternatives,
         melt_by,
+        snowfall,
         confidence,
         current_snow_cm,
         new_snow_next_24h_cm,
