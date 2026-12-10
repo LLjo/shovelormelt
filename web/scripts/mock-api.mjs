@@ -11,7 +11,8 @@
 // Scenarios: wet_then_freeze, powder_then_mild, melts, slush_then_snow, snow_until_afternoon
 // (default), heavy_snowfall, light_powder, steady_freeze, no_snow. By verdict: no_need
 // (light_powder), skip_it_melts (melts), shovel_now (steady_freeze), shovel_later
-// (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow.
+// (snow_until_afternoon), shovel_twice (heavy_snowfall), no_snow. "Wait until it stops" is
+// wet_then_freeze. `GET /mock?scenario=melts` switches the scenario while it runs.
 // `shoveled_at` is validated like the API does (now, or RFC 3339 within the last 72 h) and echoed;
 // the answer is then the scenario with the snow cleared at 18:00, whatever time was given.
 // Errors: rate_limited, upstream_invalid, forecast_stale, daily_capacity (the daily cap of weather
@@ -22,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.PORT ?? 8787);
-const SCENARIO = process.env.MOCK_SCENARIO ?? 'snow_until_afternoon';
+let SCENARIO = process.env.MOCK_SCENARIO ?? 'snow_until_afternoon';
 const OFFSET_MINUTES = 60; // The fixtures are at +01:00, like Stockholm in winter.
 
 const DAY_MS = 86_400_000;
@@ -134,6 +135,11 @@ const server = createServer(async (req, res) => {
 		return;
 	}
 	if (url.pathname === '/health') return send(res, 200, { ok: true });
+	// Switches the scenario without a restart: `/mock?scenario=melts`.
+	if (url.pathname === '/mock') {
+		SCENARIO = url.searchParams.get('scenario') || SCENARIO;
+		return send(res, 200, { scenario: SCENARIO });
+	}
 	if (url.pathname === '/docs') {
 		res.writeHead(200, { 'Content-Type': 'text/plain', ...CORS });
 		res.end('Mock API: see api/openapi.json for the real docs.');
