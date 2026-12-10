@@ -30,6 +30,7 @@
 	let forecast = $state<Load<Forecast>>({ status: 'idle' });
 	let retryAt = $state<number | null>(null);
 	let now = $state(Date.now());
+	let mounted = $state(false);
 
 	let controller: AbortController | null = null;
 	let ticker: ReturnType<typeof setInterval> | null = null;
@@ -98,6 +99,7 @@
 	}
 
 	onMount(() => {
+		mounted = true;
 		const saved = loadPlace(localStorage);
 		if (saved) load(saved);
 		return () => {
@@ -106,6 +108,15 @@
 		};
 	});
 </script>
+
+{#snippet verdictSkeleton()}
+	<!-- Sized like VerdictCard (card, stats, small print) so the chart doesn't jump when it lands. -->
+	<div class="space-y-2" aria-hidden="true">
+		<div class="skeleton h-72 w-full sm:h-48"></div>
+		<div class="skeleton h-62 w-full sm:h-21"></div>
+		<div class="h-4"></div>
+	</div>
+{/snippet}
 
 <svelte:head>
 	<title>{pageTitle()}</title>
@@ -122,13 +133,24 @@
 		</header>
 
 		<main class="flex flex-col gap-4">
-			<LocationPicker {place} busy={verdict.status === 'loading'} onpick={load} />
+			<!-- Before hydration, app.html marks <html data-place> when a place is saved, so returning
+			     visitors see skeletons instead of a flash of the location picker. -->
+			<div class={mounted ? '' : '[[data-place]_&]:hidden'}>
+				<LocationPicker {place} busy={verdict.status === 'loading'} onpick={load} />
+			</div>
+			{#if !mounted}
+				<div class="hidden flex-col gap-4 [[data-place]_&]:flex" aria-hidden="true">
+					<div class="skeleton h-14 w-full"></div>
+					{@render verdictSkeleton()}
+					<div class="skeleton h-66 w-full sm:h-86"></div>
+				</div>
+			{/if}
 
 			<div class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
 
 			<div class="flex min-h-[24rem] flex-col gap-4">
 				{#if verdict.status === 'loading'}
-					<div class="skeleton h-64 w-full" aria-hidden="true"></div>
+					{@render verdictSkeleton()}
 				{:else if verdict.status === 'ready'}
 					<VerdictCard verdict={verdict.data} />
 				{:else if verdict.status === 'error' && failure}
@@ -140,7 +162,13 @@
 							<p class="font-bold">{failure.title}</p>
 							<p>{failure.detail}</p>
 						</div>
-						<button type="button" class="btn btn-sm" disabled={retryIn > 0} onclick={retry}>
+						<!-- Keep the countdown readable: DaisyUI fades disabled buttons too far on alert-error. -->
+						<button
+							type="button"
+							class="btn btn-sm disabled:border-error-content/40 disabled:bg-transparent disabled:text-error-content"
+							disabled={retryIn > 0}
+							onclick={retry}
+						>
 							{retryIn > 0 ? `Try again in ${retryIn} s` : 'Try again'}
 						</button>
 					</div>

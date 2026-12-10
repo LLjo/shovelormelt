@@ -13,6 +13,7 @@
 			try {
 				const t = localStorage.getItem('shovelormelt:theme');
 				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+				if (localStorage.getItem('shovelormelt:place')) document.documentElement.dataset.place = '';
 			} catch {}
 		</script>
 		%sveltekit.head%

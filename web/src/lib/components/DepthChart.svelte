@@ -18,9 +18,10 @@
 	<div class="card-body gap-3 p-4 sm:p-6">
 		<h2 id="depth-chart-title" class="card-title text-lg">Snow depth, next 48 h</h2>
 		{#if state === 'loading'}
-			<div class="skeleton h-40 w-full sm:h-56" aria-hidden="true"></div>
+			<div class="skeleton h-48 w-full sm:h-64" aria-hidden="true"></div>
 		{:else if chart}
-			<figure class="m-0">
+			<!-- DaisyUI styles `.card figure` as a centred flex box with overflow hidden; undo both. -->
+			<figure class="m-0 block overflow-visible py-1">
 				<div class="relative pl-10">
 					<svg
 						role="img"
@@ -103,7 +104,9 @@
 				</div>
 			</figure>
 		{:else}
-			<p class="py-8 text-center text-base-content/80">Chart unavailable right now.</p>
+			<p class="flex h-48 items-center justify-center text-base-content/80 sm:h-64">
+				Chart unavailable right now.
+			</p>
 		{/if}
 	</div>
 </section>
