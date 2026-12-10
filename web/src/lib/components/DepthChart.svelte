@@ -1,0 +1,109 @@
+<script lang="ts">
+	import type { Forecast } from '#lib/api.ts';
+	import { depthChart } from '#lib/chart.ts';
+
+	let {
+		forecast,
+		meltBy,
+		state
+	}: { forecast: Forecast | null; meltBy: string | null; state: 'loading' | 'ready' | 'error' } =
+		$props();
+
+	const chart = $derived(
+		state === 'ready' && forecast ? depthChart(forecast.hourly_projection, meltBy) : null
+	);
+</script>
+
+<section class="card bg-base-100 shadow" aria-labelledby="depth-chart-title">
+	<div class="card-body gap-3 p-4 sm:p-6">
+		<h2 id="depth-chart-title" class="card-title text-lg">Snow depth, next 48 h</h2>
+		{#if state === 'loading'}
+			<div class="skeleton h-40 w-full sm:h-56" aria-hidden="true"></div>
+		{:else if chart}
+			<figure class="m-0">
+				<div class="relative pl-10">
+					<svg
+						role="img"
+						aria-label={chart.summary}
+						viewBox="0 0 100 100"
+						preserveAspectRatio="none"
+						class="block h-40 w-full overflow-visible sm:h-56"
+					>
+						<g class="text-primary">
+							<path d={chart.area} fill="currentColor" fill-opacity="0.15" />
+							<path
+								d={chart.line}
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linejoin="round"
+								vector-effect="non-scaling-stroke"
+							/>
+						</g>
+						<line
+							class="text-base-content/50"
+							x1="0"
+							x2="100"
+							y1={chart.thresholdY}
+							y2={chart.thresholdY}
+							stroke="currentColor"
+							stroke-width="1"
+							stroke-dasharray="4 4"
+							vector-effect="non-scaling-stroke"
+						/>
+						<line
+							class="text-base-content/30"
+							x1="0"
+							x2="100"
+							y1="100"
+							y2="100"
+							stroke="currentColor"
+							stroke-width="1"
+							vector-effect="non-scaling-stroke"
+						/>
+						{#if chart.meltX !== null}
+							<line
+								class="text-success"
+								x1={chart.meltX}
+								x2={chart.meltX}
+								y1="0"
+								y2="100"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-dasharray="4 4"
+								vector-effect="non-scaling-stroke"
+							/>
+						{/if}
+					</svg>
+					<div aria-hidden="true" class="text-xs text-base-content/80">
+						<span class="absolute top-0 left-0 -translate-y-1/2">{chart.max} cm</span>
+						<span
+							class="absolute left-0 -translate-y-1/2"
+							style:top="{chart.thresholdY}%"
+							class:hidden={chart.thresholdY < 8 || chart.thresholdY > 92}
+						>
+							1 cm
+						</span>
+						<span class="absolute bottom-0 left-0 translate-y-1/2">0</span>
+					</div>
+				</div>
+				<div aria-hidden="true" class="relative mt-2 ml-10 h-4 text-xs text-base-content/80">
+					{#each chart.ticks as t, i (i)}
+						<span
+							class="absolute whitespace-nowrap {t.primary ? '' : 'hidden sm:block'} {i === 0
+								? ''
+								: i === chart.ticks.length - 1
+									? '-translate-x-full'
+									: '-translate-x-1/2'}"
+							style:left="{t.x}%"
+						>
+							{t.label}
+						</span>
+					{/each}
+				</div>
+			</figure>
+		{:else}
+			<p class="py-8 text-center text-base-content/80">Chart unavailable right now.</p>
+		{/if}
+	</div>
+</section>
