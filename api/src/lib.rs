@@ -18,6 +18,18 @@ const RATE_LIMITER: &str = "RATE_LIMITER";
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let url = req.url()?;
+    // `wrangler dev` reports the route's http host, so also require Cloudflare's own scheme header.
+    let visitor_is_http = req
+        .headers()
+        .get("CF-Visitor")
+        .ok()
+        .flatten()
+        .is_some_and(|v| v.contains(r#""scheme":"http""#));
+    if let Some(location) = visitor_is_http.then(|| https_redirect(&url)).flatten() {
+        let response = Response::redirect_with_status(Url::parse(&location)?, 301)?;
+        response.headers().set("Access-Control-Allow-Origin", "*")?;
+        return Ok(response);
+    }
     let method = req.method().to_string();
     let response = if api::is_rate_limited_path(&method, url.path()) && over_limit(&req, &env).await
     {
@@ -35,6 +47,21 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         api::handle(&method, &url, &upstream, now).await
     };
     into_response(response)
+}
+
+/// Where a plain-HTTP request to a shovelormelt.com host should go instead. Local and
+/// `workers.dev` requests are left alone.
+fn https_redirect(url: &Url) -> Option<String> {
+    let on_site = url
+        .host_str()
+        .is_some_and(|h| h == "shovelormelt.com" || h.ends_with(".shovelormelt.com"));
+    if url.scheme() != "http" || !on_site {
+        return None;
+    }
+    let mut secure = url.clone();
+    secure.set_scheme("https").ok()?;
+    let _ = secure.set_port(None);
+    Some(secure.to_string())
 }
 
 fn now() -> DateTime<Utc> {
@@ -138,5 +165,33 @@ impl Upstream for CachedOpenMeteo {
             Err(e) => console_warn!("caching the forecast failed: {e}"),
         }
         Ok((forecast, CacheStatus::Miss))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn redirect(url: &str) -> Option<String> {
+        https_redirect(&Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn plain_http_on_the_site_goes_to_https_keeping_path_and_query() {
+        assert_eq!(
+            redirect("http://api.shovelormelt.com/v1/verdict?lat=59.33&lon=18.07").as_deref(),
+            Some("https://api.shovelormelt.com/v1/verdict?lat=59.33&lon=18.07")
+        );
+    }
+
+    #[test]
+    fn https_local_and_workers_dev_are_left_alone() {
+        assert_eq!(redirect("https://api.shovelormelt.com/docs"), None);
+        assert_eq!(redirect("http://localhost:8787/health"), None);
+        assert_eq!(
+            redirect("http://shovelormelt-api-preview.x.workers.dev/"),
+            None
+        );
+        assert_eq!(redirect("http://evilshovelormelt.com/"), None);
     }
 }

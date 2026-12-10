@@ -4,7 +4,7 @@
 # deploy next to (it wants `cf deploy`). `npm run stage-deploy` moves them to .deploy/ and removes .cloudflare/.
 name = "shovelormelt-web"
 account_id = "acea55515c8762fc03a4e92d1d737c9f"
-main = ".deploy/bundle/index.js"
+main = "worker-entry.js"
 compatibility_date = "2026-12-08"
 workers_dev = false
 
@@ -13,3 +13,5 @@ routes = [{ pattern = "shovelormelt.com", custom_domain = true }]
 [assets]
 directory = ".deploy/assets"
 binding = "ASSETS"
+# Every request, assets included, goes through worker-entry.js so http can be redirected.
+run_worker_first = true
