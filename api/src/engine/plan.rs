@@ -246,6 +246,7 @@ fn ensemble(
         if i == 0 {
             mean.init_ok.clone_from(&tables.init_ok);
             mean.leaves_no_pass = tables.leaves_no_pass;
+            mean.stays_light = tables.stays_light;
             mean.fresh_ok.clone_from(&tables.fresh_ok);
         }
         member_best.push(tables.choose(snowing).0);

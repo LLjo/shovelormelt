@@ -5,7 +5,9 @@ use std::ops::Range;
 use std::thread;
 use std::time::{Duration as Elapsed, Instant};
 
-use super::super::effort::{any_snow_or_slush, PASS_OVERHEAD_MIN};
+use super::super::effort::{
+    any_snow_or_slush, need, something_to_clear, without_snowfall, PASS_OVERHEAD_MIN,
+};
 use super::super::scenarios::*;
 use super::super::*;
 
@@ -209,6 +211,15 @@ fn the_search_finds_the_cheapest_plan_and_chooses_within_its_rules() {
                 before.iter().all(any_snow_or_slush)
             };
             assert!(on_snow(&b.plan), "seed {seed}: {:?}", b.plan.hours());
+            // Snow that, left alone, never needs a pass in the forecast as is is left.
+            let dry = i.weather[i.window..].iter().map(without_snowfall);
+            let (mut pack, mut light) = (i.init, !something_to_clear(&i.init));
+            for (k, w) in i.weather[..i.window].iter().copied().chain(dry).enumerate() {
+                pack.step(&w);
+                light &= k >= i.window || !something_to_clear(&pack);
+            }
+            let light = light && need(&pack) == 0.0;
+            assert!(!light || b.plan.is_empty(), "seed {seed}");
             let within =
                 (1.0 + plan::LEAVE_WITHIN.max(plan::FEWER_WITHIN)) * (1.0 + plan::LATER_WITHIN);
             for (p, c) in plans.iter().zip(costs) {
@@ -223,7 +234,7 @@ fn the_search_finds_the_cheapest_plan_and_chooses_within_its_rules() {
                 assert!(o.least_cost <= c + 1e-9, "{}", at());
                 // The choice costs about as much as a plan on snow that waits for the snow to
                 // stop, or less; if it shovels while snow falls, it saves enough over that plan.
-                if waits(p) && on_snow(p) {
+                if waits(p) && on_snow(p) && !light {
                     assert!(b.cost <= within * c + 1e-9, "{}", at());
                     let enough = (plan::SNOWING_SAVING * c).min(PASS_OVERHEAD_MIN);
                     if !waits(&b.plan) {

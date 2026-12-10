@@ -201,3 +201,26 @@ fn no_pass_where_the_forecast_shows_nothing() {
     assert!(v.plan.is_empty(), "{:?}: {}", v.plan, v.reason);
     assert_eq!(v.verdict, VerdictKind::NoSnow, "{}", v.reason);
 }
+
+#[test]
+fn light_powder_near_freezing_is_left_whatever_the_warm_versions_do() {
+    // 1.5 or 2 cm of powder from midnight to 14:00 at -1 °C, then -3 °C. As forecast it stays
+    // powder, too little for a pass; only the +1.5 °C versions turn it to slush that refreezes
+    // into a glaze.
+    for cm in [1.5, 2.0] {
+        let f = fixture(
+            |_| Some(0.0),
+            move |rel, _| match rel {
+                6..=19 => snow(-1.0, cm / 14.0),
+                _ => dry(-3.0),
+            },
+        );
+        let v = assess(&f, now());
+        assert_well_formed(&v);
+        let at = format!("{cm} cm: {:?}: {}", v.verdict, v.reason);
+        assert!(v.plan.is_empty(), "{at}");
+        assert_eq!(v.verdict, VerdictKind::NoNeed, "{at}");
+        assert!(v.reason.contains("a broom will do"), "{at}");
+        assert_alternatives_differ(&v);
+    }
+}

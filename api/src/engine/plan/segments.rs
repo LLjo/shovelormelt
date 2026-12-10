@@ -4,8 +4,8 @@
 use crate::snowpack::{HourWeather, Pack};
 
 use super::super::effort::{
-    any_snow_or_slush, left_over, need, nuisance, pass_effort, LeftOver, DEADLINE_PENALTY_MIN,
-    PASS_OVERHEAD_MIN,
+    any_snow_or_slush, left_over, need, nuisance, pass_effort, something_to_clear, LeftOver,
+    DEADLINE_PENALTY_MIN, PASS_OVERHEAD_MIN,
 };
 use super::{
     Plan, Scored, StillFalling, FEWER_WITHIN, LATER_WITHIN, LEAVE_WITHIN, MAX_PASSES,
@@ -17,8 +17,9 @@ use super::{
 /// ground at state `s`. `*_pass[e]`: snow lying until `e`, then a pass at `e`. `*_stay`: no
 /// more passes. `*_ok[e]`: there is more than a trace of snow, ice or slush at `e`
 /// ([`any_snow_or_slush`]); the plan chosen and the alternatives pass only there.
-/// `leaves_no_pass`: left alone, the snow needs no pass when the forecast ends. The mean over
-/// the ensemble takes `*_ok` and `leaves_no_pass` from the forecast as is.
+/// `leaves_no_pass`: left alone, the snow needs no pass when the forecast ends; `stays_light`:
+/// nor ever before, now or in the window. The mean over the ensemble takes `*_ok`,
+/// `leaves_no_pass` and `stays_light` from the forecast as is.
 #[derive(Debug, Clone)]
 pub(super) struct Tables {
     pub(super) n: usize,
@@ -28,6 +29,7 @@ pub(super) struct Tables {
     pub(super) init_stay: f64,
     pub(super) init_left: f64,
     pub(super) leaves_no_pass: bool,
+    pub(super) stays_light: bool,
     pub(super) fresh_pass: Vec<f64>,
     pub(super) fresh_effort: Vec<f64>,
     pub(super) fresh_ok: Vec<bool>,
@@ -45,6 +47,7 @@ impl Tables {
             init_stay: 0.0,
             init_left: 0.0,
             leaves_no_pass: true,
+            stays_light: true,
             fresh_pass: vec![0.0; n * n],
             fresh_effort: vec![0.0; n * n],
             fresh_ok: vec![false; n * n],
@@ -74,10 +77,11 @@ impl Tables {
             deadlines,
             bare: left_over(&Pack::EMPTY, tail),
         };
-        let left;
-        (self.init_stay, left) = init_row.fill(*init, 0, true, &run);
+        let (left, needs);
+        (self.init_stay, left, needs) = init_row.fill(*init, 0, true, &run);
         self.init_left = left.effort;
         self.leaves_no_pass = left.stays == 0.0;
+        self.stays_light = self.leaves_no_pass && !needs;
         for s in 0..n {
             let r = s * n..(s + 1) * n;
             let mut row = Row {
@@ -86,7 +90,7 @@ impl Tables {
                 ok: &mut self.fresh_ok[r],
             };
             let left;
-            (self.fresh_stay[s], left) = row.fill(Pack::EMPTY, s, false, &run);
+            (self.fresh_stay[s], left, _) = row.fill(Pack::EMPTY, s, false, &run);
             self.fresh_left[s] = left.effort;
         }
     }
@@ -106,7 +110,9 @@ impl Tables {
     }
 
     /// The plan to go with, by what is still to fall after each state (see [`super::snowing`]).
-    /// Its passes go where the forecast as is has snow, ice or slush (`*_ok`): a pass where it
+    /// Snow that, left alone, never needs a pass in the forecast as is (`stays_light`) is left:
+    /// there, sweeping it some day costs what clearing it does, so a pass would be for the
+    /// other versions alone. Otherwise its passes go where the forecast as is has snow, ice or slush (`*_ok`): a pass where it
     /// shows nothing would be for the colder versions alone. A plan that passes while snow is
     /// still falling competes only when it saves enough over the cheapest plan that does not
     /// ([`SNOWING_SAVING`]), and gives way to one that waits until flurries stop too when that
@@ -115,6 +121,9 @@ impl Tables {
     /// the forecast (`leaves_no_pass`), or fewer passes cost at most [`FEWER_WITHIN`] more
     /// (the fewest that do).
     pub(super) fn choose(&self, falling: &[StillFalling]) -> (Plan, f64) {
+        if self.stays_light {
+            return (Plan::NONE, self.init_stay);
+        }
         let waits = |k: usize| falling[k] != StillFalling::Snow;
         let stopped = |k: usize| falling[k] == StillFalling::Nothing;
         let waiting = self.on_snow(MAX_PASSES, waits).1;
@@ -279,10 +288,18 @@ struct Row<'a> {
 
 impl Row<'_> {
     /// Simulates from `pack` at state `s` to the end. A pass at `s` itself is only possible
-    /// when `own_start`. Returns the cost of never passing, and what is left at the end.
-    fn fill(&mut self, mut pack: Pack, s: usize, own_start: bool, run: &Run) -> (f64, LeftOver) {
+    /// when `own_start`. Returns the cost of never passing, what is left at the end, and, when
+    /// `own_start`, whether there is something to clear at any state.
+    fn fill(
+        &mut self,
+        mut pack: Pack,
+        s: usize,
+        own_start: bool,
+        run: &Run,
+    ) -> (f64, LeftOver, bool) {
         // Nuisance and missed deadlines so far.
         let mut lying = 0.0;
+        let mut needs = false;
         for e in s..=run.weather.len() {
             if e > s {
                 pack.step(&run.weather[e - 1]);
@@ -293,6 +310,7 @@ impl Row<'_> {
                 self.pass[e] = lying + effort;
                 self.effort[e] = effort;
                 self.ok[e] = any_snow_or_slush(&pack);
+                needs |= own_start && something_to_clear(&pack);
             }
             // A pass at a deadline is in time; snow still there after it is not.
             if run.deadlines[e] {
@@ -305,6 +323,6 @@ impl Row<'_> {
         } else {
             left_over(&pack, run.tail)
         };
-        (lying + left.cost, left)
+        (lying + left.cost, left, needs)
     }
 }

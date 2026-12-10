@@ -2457,7 +2457,7 @@
         },
         "verdict": {
           "alternatives": [],
-          "confidence": 0.74,
+          "confidence": 0.76,
           "current_snow_cm": 0.0,
           "generated_at": "2026-12-10T17:00:00Z",
           "latitude": 59.33,
@@ -2473,7 +2473,7 @@
       },
       "verdict": {
         "alternatives": [],
-        "confidence": 0.74,
+        "confidence": 0.76,
         "current_snow_cm": 0.0,
         "generated_at": "2026-12-10T17:00:00Z",
         "latitude": 59.33,
