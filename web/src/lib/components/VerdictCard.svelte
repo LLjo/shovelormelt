@@ -87,6 +87,10 @@
 				The forecast is unsure about this. Check again later.
 			</p>
 		{/if}
+		<!-- Under the answer, small: the answer stays the first thing you see. -->
+		<div class="pt-2">
+			<Shoveled {verdict} {offsetMinutes} {onshoveled} {onundo} />
+		</div>
 	</div>
 
 	<section class="card bg-base-100 shadow-sm" aria-labelledby="steps-title">
@@ -174,8 +178,6 @@
 				{retryIn}
 				{onretry}
 			/>
-
-			<Shoveled {verdict} {offsetMinutes} {onshoveled} {onundo} />
 
 			<p class="text-xs text-base-content/80">
 				Times are local to the location. Effort is rough minutes for a 50 m² driveway.

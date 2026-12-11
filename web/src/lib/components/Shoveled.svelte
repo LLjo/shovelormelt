@@ -48,13 +48,13 @@
 </script>
 
 <!-- "It's shoveled": the verdict then counts only the snow since. -->
-<div class="space-y-2">
+<div class="space-y-2 text-sm">
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 		{#if clearedText}
-			<p class="font-semibold">{clearedText}</p>
-			<button type="button" class="link" onclick={onundo}>Undo</button>
+			<p class="text-sm font-semibold">{clearedText}</p>
+			<button type="button" class="link text-sm" onclick={onundo}>Undo</button>
 		{:else}
-			<button type="button" class="btn btn-sm" onclick={() => onshoveled(Date.now())}>
+			<button type="button" class="btn btn-outline btn-sm" onclick={() => onshoveled(Date.now())}>
 				It's shoveled
 			</button>
 			<button
