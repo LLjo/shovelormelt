@@ -8,7 +8,10 @@ mod query;
 mod tests;
 mod upstream;
 
-pub use query::{shoveled_at, Coords, SHOVELED_MAX_AGE_HOURS, SHOVELED_SKEW_MINUTES};
+pub use query::{
+    area_m2, shoveled_at, Coords, AREA_MAX_M2, AREA_MIN_M2, SHOVELED_MAX_AGE_HOURS,
+    SHOVELED_SKEW_MINUTES,
+};
 use upstream::check_usable;
 pub use upstream::{
     parse_upstream, upstream_unreachable, usable_upstream, CacheStatus, Upstream,
@@ -21,6 +24,7 @@ use serde_json::json;
 use worker::Url;
 
 use crate::budget;
+use crate::engine::effort::Driveway;
 use crate::engine::{self, Alternative, PlannedPass, ProjectedHour, Snowfall, VerdictKind};
 use crate::snowpack::Condition;
 
@@ -302,6 +306,9 @@ async fn assess(
     let coords = Coords::from_query(url)?;
     let prefs = engine::Preferences {
         shoveled_at: shoveled_at(url, now)?,
+        driveway: Driveway {
+            area_m2: area_m2(url)?,
+        },
         ..engine::Preferences::default()
     };
     let (forecast, cache) = upstream.forecast(coords).await?;

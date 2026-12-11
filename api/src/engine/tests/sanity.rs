@@ -25,6 +25,7 @@ fn best_shoveled(f: &Forecast, shoveled_at: Option<DateTime<Utc>>) -> plan::Outc
         &i.weather[..i.window],
         &i.weather[i.window..],
         &deadlines,
+        Driveway::default(),
     )
 }
 
@@ -38,6 +39,7 @@ fn plan_costs(f: &Forecast, plans: &[plan::Plan]) -> Vec<f64> {
         &i.weather[i.window..],
         &deadlines,
         plans,
+        Driveway::default(),
     )
 }
 

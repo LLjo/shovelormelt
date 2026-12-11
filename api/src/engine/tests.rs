@@ -3,6 +3,7 @@
 
 use chrono::{FixedOffset, NaiveTime};
 
+mod driveway;
 mod inputs;
 mod leave_it;
 mod sanity;

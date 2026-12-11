@@ -15,6 +15,7 @@ The engine is pure. It makes no network calls and never reads a clock: the calle
 `assess_with` takes `Preferences`:
 
 - `shoveled_at`: the user cleared the snow at this time (the API's `shoveled_at`). See "The pack now" below.
+- `driveway`: the area the effort is for (the API's `area_m2`, 50 m² by default). See [Effort model](#effort-model).
 - `clear_by` ("the driveway must be clear by 07:30 every day"), a hook for later. The API never sets it, and there is no UI for it.
 
 ## Input
@@ -147,7 +148,9 @@ The levels sort the labels, the projection and the sentences. The costs the plan
 
 ## Effort model
 
-`api/src/engine/effort.rs`. Effort is roughly minutes of work for a 50 m² driveway. Only the ratios between plans matter for the choice, but the minutes are shown to people, so they should be plausible: a 10 cm snowfall of cold powder takes 25 to 40 minutes, and 10 cm of settled snow about an hour.
+`api/src/engine/effort.rs`. Effort is roughly minutes of work for a driveway of `Driveway::area_m2`, 50 m² by default. Only the ratios between plans matter for the choice, but the minutes are shown to people, so they should be plausible: a 10 cm snowfall of cold powder takes 25 to 40 minutes, and 10 cm of settled snow about an hour.
+
+**Driveway.** The effort constants are for 50 m² (`Driveway::REFERENCE_M2`). A `Driveway` scales the *work* of moving the snow by `area_m2 / 50` (`work`, and so `pass_effort`, `clear_effort` and what is left at the end). It leaves the rest as it is: the overhead of a pass (getting ready, the edges), the nuisance of snow lying around (a cost per household, not per m²), the cost of a missed deadline. So a bigger driveway never costs less, and, because setup does not grow, the planner's choice changes with it: on a large driveway the work dominates and clearing in several smaller passes can win, as in `heavy_snowfall`, where 5 m² gives one pass and 2000 m² gives four. The driveway is threaded through the planner (`plan::search` to the segment tables), not applied to the minutes afterwards, so the plan chosen is the one that is cheapest for that area.
 
 **Hardness** of a layer is the effort per kg relative to pushing powder:
 

@@ -4,7 +4,7 @@
     "title": "Shovel or Melt API",
     "version": "1.0.0",
     "summary": "Should I shovel the snow, or will it melt on its own?",
-    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. The API calls the weather service at most a fixed number of times per UTC day; past that, a location is answered from an older copy of its forecast if one is cached (`X-Cache: STALE`), otherwise with a 503 `daily_capacity` until 00:00 UTC. Times are ISO 8601 with the location's UTC offset. Units are in the field names. Cleared the snow already? Pass `shoveled_at` and only what falls after it counts."
+    "description": "A free JSON API built on the Open-Meteo forecast. No API key is needed. Coordinates are rounded to 2 decimals (about 1 km). The forecast for a rounded location is cached for 30 minutes. Each IP may make 20 requests per minute to `/v1/*`. If the rate limiter is unavailable, requests go through instead of being refused. The API calls the weather service at most a fixed number of times per UTC day; past that, a location is answered from an older copy of its forecast if one is cached (`X-Cache: STALE`), otherwise with a 503 `daily_capacity` until 00:00 UTC. Times are ISO 8601 with the location's UTC offset. Units are in the field names. Cleared the snow already? Pass `shoveled_at` and only what falls after it counts. Know the size of the driveway? Pass `area_m2` and the effort is for it."
   },
   "servers": [
     {
@@ -20,7 +20,8 @@
         "parameters": [
           { "$ref": "#/components/parameters/lat" },
           { "$ref": "#/components/parameters/lon" },
-          { "$ref": "#/components/parameters/shoveled_at" }
+          { "$ref": "#/components/parameters/shoveled_at" },
+          { "$ref": "#/components/parameters/area_m2" }
         ],
         "responses": {
           "200": {
@@ -49,7 +50,8 @@
         "parameters": [
           { "$ref": "#/components/parameters/lat" },
           { "$ref": "#/components/parameters/lon" },
-          { "$ref": "#/components/parameters/shoveled_at" }
+          { "$ref": "#/components/parameters/shoveled_at" },
+          { "$ref": "#/components/parameters/area_m2" }
         ],
         "responses": {
           "200": {
@@ -147,6 +149,14 @@
           "now": { "value": "now" },
           "time": { "value": "2026-12-10T08:00:00+01:00" }
         }
+      },
+      "area_m2": {
+        "name": "area_m2",
+        "in": "query",
+        "required": false,
+        "description": "Driveway area in m². Effort scales with it: the setup of each pass stays, the shovelling grows with the area, so the plan may change. Rounded to a whole m². An empty value is the same as leaving it out. Outside 5 to 2000, or not a number, is a 400 `invalid_area`.",
+        "schema": { "type": "number", "minimum": 5, "maximum": 2000, "default": 50 },
+        "example": 120
       }
     },
     "headers": {
@@ -161,7 +171,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "`lat` or `lon` is missing, not a number, or out of range (`invalid_coordinates`), or `shoveled_at` is not a time, older than 72 hours or in the future (`invalid_shoveled_at`).",
+        "description": "`lat` or `lon` is missing, not a number, or out of range (`invalid_coordinates`), `shoveled_at` is not a time, older than 72 hours or in the future (`invalid_shoveled_at`), or `area_m2` is not a number or outside 5 to 2000 (`invalid_area`).",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" },
@@ -316,7 +326,7 @@
         "required": ["at", "expected_effort", "depth_cm", "condition", "snow_stops"],
         "properties": {
           "at": { "type": "string", "format": "date-time", "description": "When to shovel, on the hour, with the location's UTC offset. The current hour means now." },
-          "expected_effort": { "type": "number", "minimum": 0, "description": "Roughly minutes of work for a 50 m² driveway: a broom's for light snow, a shovel's for more. Only comparisons between plans are meaningful." },
+          "expected_effort": { "type": "number", "minimum": 0, "description": "Roughly minutes of work for a driveway of `area_m2` (50 m² when not given): a broom's for light snow, a shovel's for more. Only comparisons between plans are meaningful." },
           "depth_cm": { "type": "number", "minimum": 0.1, "description": "Snow depth to clear: the mean over the versions of the forecast, and at least 0.1 cm. It can be more than `hourly_projection` shows, which is the forecast as is. Ice and wet snow can be worth clearing under 1 cm." },
           "condition": { "$ref": "#/components/schemas/SnowCondition" },
           "snow_stops": { "type": "boolean", "description": "It snows until this time and stays dry for at least 6 hours after it: shovel after the snow stops." }
@@ -387,7 +397,7 @@
             "anyOf": [{ "$ref": "#/components/schemas/SnowCondition" }, { "type": "null" }],
             "description": "What the snow is like. Null when there is none."
           },
-          "shovel_effort": { "type": "number", "minimum": 0, "description": "The effort to clear it at this hour, as in `PlannedPass.expected_effort`. 0 for a trace (about 1 cm of fresh snow or less)." }
+          "shovel_effort": { "type": "number", "minimum": 0, "description": "The effort to clear it at this hour, for `area_m2`, as in `PlannedPass.expected_effort`. 0 for a trace (about 1 cm of fresh snow or less)." }
         }
       },
       "Health": {
@@ -408,6 +418,7 @@
             "enum": [
               "invalid_coordinates",
               "invalid_shoveled_at",
+              "invalid_area",
               "rate_limited",
               "upstream_unavailable",
               "upstream_invalid",

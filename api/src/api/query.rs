@@ -4,11 +4,17 @@ use chrono::{DateTime, Duration, SubsecRound, Utc};
 use worker::Url;
 
 use super::ApiError;
+use crate::engine::effort::Driveway;
 
 /// `shoveled_at` may go back this far: the forecast fetched has this much history.
 pub const SHOVELED_MAX_AGE_HOURS: i64 = 72;
 /// `shoveled_at` may be this far ahead of the server's clock, for clients whose clock runs fast.
 pub const SHOVELED_SKEW_MINUTES: i64 = 5;
+
+/// `area_m2` may be this small...
+pub const AREA_MIN_M2: f64 = 5.0;
+/// ...and this large.
+pub const AREA_MAX_M2: f64 = 2000.0;
 
 /// Coordinates rounded to 2 decimals (about 1 km), for caching and privacy.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,6 +82,27 @@ like 2026-12-10T08:00:00+01:00; got {raw:?}"
         return Err(invalid("shoveled_at is in the future".to_string()));
     }
     Ok(Some(at.min(now).trunc_subsecs(0)))
+}
+
+/// Reads `area_m2` from the query string: the driveway's area, a number from [`AREA_MIN_M2`] to
+/// [`AREA_MAX_M2`], rounded to a whole m². Empty or absent is the reference 50 m².
+pub fn area_m2(url: &Url) -> Result<f64, ApiError> {
+    let invalid = |message: String| ApiError::new(400, "invalid_area", message);
+    let Some(raw) = param(url, "area_m2").filter(|v| !v.trim().is_empty()) else {
+        return Ok(Driveway::REFERENCE_M2);
+    };
+    let value: f64 = raw
+        .trim()
+        .parse()
+        .ok()
+        .filter(|v: &f64| v.is_finite())
+        .ok_or_else(|| invalid("area_m2 must be a number".to_string()))?;
+    if !(AREA_MIN_M2..=AREA_MAX_M2).contains(&value) {
+        return Err(invalid(format!(
+            "area_m2 must be between {AREA_MIN_M2} and {AREA_MAX_M2}"
+        )));
+    }
+    Ok(value.round())
 }
 
 fn coordinate(raw: Option<String>, name: &str, limit: f64) -> Result<f64, ApiError> {

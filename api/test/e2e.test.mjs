@@ -68,6 +68,25 @@ test('shoveled_at shares the cached forecast, is echoed, and a bad one is a 400'
 	assert.equal((await old.json()).error, 'invalid_shoveled_at');
 });
 
+test('area_m2 scales the effort, shares the cached forecast, and a bad one is a 400', async () => {
+	const calls = upstream.calls.length;
+	const effort = async (query) => {
+		const res = await fetch(`${base}/v1/verdict?lat=59.33&lon=18.07${query}`);
+		assert.equal(res.status, 200, await res.clone().text());
+		return (await res.json()).plan.reduce((sum, pass) => sum + pass.expected_effort, 0);
+	};
+	const normal = await effort('');
+	assert.ok(normal > 0);
+	assert.ok((await effort('&area_m2=120')) > normal);
+	assert.equal(upstream.calls.length, calls);
+
+	const small = await fetch(`${base}/v1/verdict?lat=59.33&lon=18.07&area_m2=3`);
+	assert.equal(small.status, 400);
+	assert.equal((await small.json()).error, 'invalid_area');
+	const forecast = await fetch(`${base}/v1/forecast?lat=59.33&lon=18.07&area_m2=abc`);
+	assert.equal(forecast.status, 400);
+});
+
 test('a bad upstream answer is not cached: the next call after recovery is a 200', async () => {
 	const cases = [
 		['stale', 503, 'forecast_stale'],
