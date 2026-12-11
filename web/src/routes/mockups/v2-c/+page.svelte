@@ -59,7 +59,8 @@
 						<h1 class="text-5xl leading-none font-black sm:text-6xl">{plan.word}</h1>
 						<p class="text-xl font-semibold">{plan.wordSub}</p>
 						<p class="text-pretty opacity-90">{plan.why}</p>
-						<div class="pt-2">
+						<!-- The buttons take the card's text colour, light or dark. -->
+						<div class="pt-2 [&_.btn]:border-current [&_.btn]:text-current">
 							<ShoveledMock />
 						</div>
 					</div>
