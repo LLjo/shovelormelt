@@ -215,7 +215,7 @@
 			aria-valuemin={0}
 			aria-valuemax={chart.points.length - 1}
 			aria-valuenow={active ?? 0}
-			aria-valuetext={point ? `${point.label}: ${readout(point)}` : 'Use the arrow keys'}
+			aria-valuetext={`${(point ?? chart.points[0])?.label}: ${readout(point ?? chart.points[0]!)}`}
 			onpointermove={pick}
 			onpointerdown={pick}
 			onpointerleave={() => (active = null)}

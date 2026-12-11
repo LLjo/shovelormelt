@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AREA_MAX, AREA_MIN } from '#lib/area.ts';
+	import { AREA_MAX, AREA_MIN, clampArea } from '#lib/area.ts';
 
 	let {
 		text,
@@ -19,7 +19,10 @@
 	// A change, not every keystroke: each size is one fetch.
 	function change(e: Event & { currentTarget: HTMLInputElement }) {
 		const m2 = e.currentTarget.valueAsNumber;
-		if (Number.isFinite(m2)) onarea(m2);
+		if (!Number.isFinite(m2)) return;
+		// Show the size that is used: 1 becomes 5, 49.6 becomes 50.
+		e.currentTarget.value = String(clampArea(m2));
+		onarea(m2);
 	}
 </script>
 

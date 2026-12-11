@@ -11,7 +11,7 @@
 		type Load,
 		type Verdict
 	} from '#lib/api.ts';
-	import { AREA_DEFAULT, loadArea, saveArea } from '#lib/area.ts';
+	import { AREA_DEFAULT, clampArea, loadArea, saveArea } from '#lib/area.ts';
 	import LocationPicker from '#lib/components/LocationPicker.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import VerdictCard from '#lib/components/VerdictCard.svelte';
@@ -139,10 +139,12 @@
 	}
 
 	function setArea(m2: number) {
-		if (m2 === area) return;
-		area = m2;
+		// The API takes whole m² from 5 to 2000; anything else would be a 400.
+		const next = clampArea(m2);
+		if (next === area) return;
+		area = next;
 		const s = storage();
-		if (s) saveArea(s, m2);
+		if (s) saveArea(s, next);
 		if (place) refresh(place);
 	}
 

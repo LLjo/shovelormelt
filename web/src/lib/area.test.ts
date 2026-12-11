@@ -25,6 +25,8 @@ describe('clampArea', () => {
 		expect(clampArea(1)).toBe(AREA_MIN);
 		expect(clampArea(-30)).toBe(AREA_MIN);
 		expect(clampArea(99_999)).toBe(AREA_MAX);
+		// What the page sends for what was typed: never a 400 from the API.
+		expect([1, 5000, 49.6, 4.4].map(clampArea)).toEqual([5, 2000, 50, 5]);
 	});
 
 	it('gives the default for anything that is not a number', () => {
