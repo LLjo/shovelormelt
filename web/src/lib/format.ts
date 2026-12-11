@@ -130,30 +130,37 @@ export function passClock(pass: PlannedPass, generatedAt: string): string {
 	return startedBy(pass.at, generatedAt) ? 'now' : relativeClock(pass.at, generatedAt);
 }
 
+/** `"at 22:00"`, `"tomorrow at 07:00"`, `"Sat at 09:00"`; `"after"` for `at` when `word` says so. */
+function whenPhrase(clockText: string, word: 'at' | 'after'): string {
+	const space = clockText.lastIndexOf(' ');
+	return space < 0
+		? `${word} ${clockText}`
+		: `${clockText.slice(0, space)} ${word} ${clockText.slice(space + 1)}`;
+}
+
 /**
  * `"now"` for the current hour, else `"at 22:00"` or `"tomorrow at 07:00"`; `"after 15:00"`
  * when the snow stops then.
  */
 function shovelWhen(pass: PlannedPass, generatedAt: string): string {
-	const clock = passClock(pass, generatedAt);
-	if (clock === 'now') return clock;
-	const word = pass.snow_stops ? 'after' : 'at';
-	const space = clock.lastIndexOf(' ');
-	return space < 0
-		? `${word} ${clock}`
-		: `${clock.slice(0, space)} ${word} ${clock.slice(space + 1)}`;
+	const text = passClock(pass, generatedAt);
+	return text === 'now' ? text : whenPhrase(text, pass.snow_stops ? 'after' : 'at');
 }
 
-/** Pass times for a sentence: `"now, 15:00 and tomorrow 03:00"`; a day is named once. */
-export function passTimes(passes: PlannedPass[], generatedAt: string): string {
+/**
+ * Pass times for a sentence: `"now, 15:00 and tomorrow 03:00"`; a day is named once. With `at`,
+ * each day's first time reads `"at 15:00"` / `"tomorrow at 03:00"`.
+ */
+export function passTimes(passes: PlannedPass[], generatedAt: string, at = false): string {
 	let day = '';
 	const times = passes.map((p) => {
-		const clock = passClock(p, generatedAt);
-		const space = clock.lastIndexOf(' ');
-		const thisDay = space < 0 ? '' : clock.slice(0, space);
+		const text = passClock(p, generatedAt);
+		const space = text.lastIndexOf(' ');
+		const thisDay = space < 0 ? '' : text.slice(0, space);
 		const same = thisDay === day;
 		day = thisDay;
-		return same && space >= 0 ? clock.slice(space + 1) : clock;
+		if (same && space >= 0) return text.slice(space + 1);
+		return at && text !== 'now' ? whenPhrase(text, 'at') : text;
 	});
 	return list(times);
 }
@@ -169,39 +176,23 @@ function list(items: string[]): string {
 		: `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/** `"Gone by 20:00 tonight"`, `"Gone by tomorrow 09:00"`, `"Gone by Sat 14:00"`. */
 function meltHeadline(v: Verdict): Headline {
+	const title = 'Leave it, it melts';
 	const melt = v.melt_by === null ? null : parseTime(v.melt_by);
-	if (!melt) return { title: 'Skip it — it melts', detail: null };
-	const days = daysFrom(melt, v.generated_at);
-	const local = localParts(melt.utcMs, melt.offsetMinutes);
-	let day: string;
-	const night = local.hh >= 17 || local.hh < 6;
-	if (days === null || days <= 0) day = night ? 'tonight' : 'today';
-	else if (days === 1 && local.hh < 6) day = 'tonight';
-	else if (days === 1 && local.hh < 12) day = 'tomorrow morning';
-	else if (days === 1) day = 'tomorrow';
-	else day = weekday(local.weekday);
+	if (!melt || v.melt_by === null) return { title, detail: null };
+	const day = relativeDay(v.melt_by, v.generated_at);
+	if (day) return { title, detail: `Gone by ${relativeClock(v.melt_by, v.generated_at)}` };
+	const { hh } = localParts(melt.utcMs, melt.offsetMinutes);
 	return {
-		title: `Skip it — melts by ${day}`,
-		detail: `Melted by ${dayClockAt(melt.utcMs, melt.offsetMinutes)}`
+		title,
+		detail: `Gone by ${clock(v.melt_by)} ${hh >= 17 || hh < 6 ? 'tonight' : 'today'}`
 	};
 }
 
-/** Whether a spell of snow is falling at `generated_at`. */
-export function snowingNow(v: Verdict): boolean {
-	return v.snowfall.some((s) => startedBy(s.from, v.generated_at));
-}
-
-/** The same instant, whatever the offsets; false when either does not parse. */
-export function sameTime(a: string, b: string): boolean {
-	const ta = parseTime(a);
-	const tb = parseTime(b);
-	return ta !== null && tb !== null && ta.utcMs === tb.utcMs;
-}
-
 /**
- * The plan as a headline: "Shovel after 15:00", "Skip it — melts by tonight". While snow falls
- * and the one pass is when it stops: "Wait until it stops", then when.
+ * The plan as a headline: "Shovel after 15:00", "Leave it, it melts". The second line is when
+ * the snow is gone, or the other times to shovel.
  */
 export function headline(v: Verdict): Headline {
 	const [first, second] = v.plan;
@@ -212,21 +203,17 @@ export function headline(v: Verdict): Headline {
 			return { title: 'No need to shovel', detail: null };
 		case 'skip_it_melts':
 			return meltHeadline(v);
-		case 'shovel_now':
+		case 'shovel_now': {
 			return {
 				title: 'Shovel now',
-				detail: second ? `Then again ${passTimes(v.plan.slice(1), v.generated_at)}` : null
+				detail: second ? `Then again ${passTimes(v.plan.slice(1), v.generated_at, true)}` : null
 			};
-		case 'shovel_later': {
-			if (!first) return { title: 'Shovel later', detail: null };
-			const when = shovelWhen(first, v.generated_at);
-			const waits = v.snowfall.some(
-				(s) => s.until !== null && sameTime(s.until, first.at) && startedBy(s.from, v.generated_at)
-			);
-			return waits
-				? { title: 'Wait until it stops', detail: `Then shovel ${when}` }
-				: { title: `Shovel ${when}`, detail: null };
 		}
+		case 'shovel_later':
+			return {
+				title: first ? `Shovel ${shovelWhen(first, v.generated_at)}` : 'Shovel later',
+				detail: null
+			};
 		case 'shovel_twice':
 			return {
 				title: v.plan.length > 2 ? `Shovel ${v.plan.length} times` : 'Shovel twice',
@@ -317,6 +304,19 @@ export function roughMinutes(minutes: number): string {
 	return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
+/**
+ * How much work, for the line under the chart: `"about 1 h 15 min of work"`; when it melts,
+ * what leaving it saves, as the cheapest way to shovel it instead.
+ */
+export function workText(v: Verdict): string {
+	if (v.plan.length > 0) {
+		return `${formatEffort(v.plan.reduce((sum, p) => sum + p.expected_effort, 0))} of work`;
+	}
+	if (v.verdict !== 'skip_it_melts') return 'No work today';
+	const shoveling = v.alternatives.filter((a) => a.plan.length > 0).map((a) => a.expected_effort);
+	return shoveling.length > 0 ? `Saves you ${formatEffort(Math.min(...shoveling))}` : 'No work';
+}
+
 /** A countdown, rounded up: `"42 s"` under 2 minutes, `"5 min"` under 2 hours, then `"5 h"`. */
 export function formatWait(seconds: number): string {
 	if (seconds < 120) return `${Math.ceil(seconds)} s`;
@@ -340,14 +340,9 @@ export function formatCm(n: number): string {
 	return `${Object.is(rounded, -0) ? 0 : rounded} cm`;
 }
 
-export interface Confidence {
-	label: 'High confidence' | 'Medium confidence' | 'Low confidence';
-	percent: number;
-}
-
-export function confidence(c: number): Confidence {
-	const percent = Math.round(Math.min(1, Math.max(0, c)) * 100);
-	if (c >= 0.8) return { label: 'High confidence', percent };
-	if (c >= 0.6) return { label: 'Medium confidence', percent };
-	return { label: 'Low confidence', percent };
+/** How sure the forecast is, in a few words: `"Very likely"`, `"Likely"`, `"Not sure yet"`. */
+export function howSure(c: number): 'Very likely' | 'Likely' | 'Not sure yet' {
+	if (c >= 0.8) return 'Very likely';
+	if (c >= 0.6) return 'Likely';
+	return 'Not sure yet';
 }

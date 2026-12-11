@@ -18,6 +18,8 @@
 // Errors: rate_limited, upstream_invalid, forecast_stale, daily_capacity (the daily cap of weather
 // service calls, until 00:00 UTC), slow (the default after 3 s), forecast_error (verdict OK,
 // forecast 502).
+// `area_m2` (5-2000, default 50) scales every effort the way the engine roughly does: the first
+// 15 minutes of a pass are setup, the rest is work that grows with the area.
 
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -109,6 +111,34 @@ function shoveledAt(value) {
 	return { ms: Math.floor(Math.min(ms, now) / 1000) * 1000 };
 }
 
+/** `area_m2` as the API reads it: a whole m² from 5 to 2000, 50 when absent or empty. */
+function areaM2(value) {
+	if (value === null || value.trim() === '') return { m2: 50 };
+	const n = Number(value);
+	if (!Number.isFinite(n)) return { error: 'area_m2 must be a number' };
+	const m2 = Math.round(n);
+	if (m2 < 5 || m2 > 2000) return { error: 'area_m2 must be between 5 and 2000' };
+	return { m2 };
+}
+
+/** Minutes for a driveway of `m2`: the setup of a pass stays, the work scales. */
+function scaleEffort(minutes, m2) {
+	return minutes > 15 ? Math.round((15 + ((minutes - 15) * m2) / 50) * 100) / 100 : minutes;
+}
+
+/** `value` with every effort scaled; passes and alternatives in a verdict, hours in a forecast. */
+function scaleEfforts(value, m2) {
+	if (Array.isArray(value)) return value.map((v) => scaleEfforts(v, m2));
+	if (value === null || typeof value !== 'object') return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([k, v]) =>
+			(k === 'expected_effort' || k === 'shovel_effort') && typeof v === 'number'
+				? [k, scaleEffort(v, m2)]
+				: [k, scaleEfforts(v, m2)]
+		)
+	);
+}
+
 const CORS = {
 	'Access-Control-Allow-Origin': '*',
 	'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -163,6 +193,9 @@ const server = createServer(async (req, res) => {
 		return send(res, 400, { error: 'invalid_shoveled_at', message: shoveled.error });
 	}
 
+	const area = areaM2(url.searchParams.get('area_m2'));
+	if (area.error) return send(res, 400, { error: 'invalid_area', message: area.error });
+
 	const error = ERRORS[SCENARIO];
 	if (error) {
 		const [status, code, message] = error;
@@ -180,9 +213,8 @@ const server = createServer(async (req, res) => {
 
 	const name = BY_VERDICT[SCENARIO] ?? (SNAPSHOT.scenarios[SCENARIO] ? SCENARIO : DEFAULT);
 	const data = build(name, lat, lon, shoveled.ms);
-	send(res, 200, url.pathname === '/v1/verdict' ? data.verdict : data.forecast, {
-		'X-Cache': 'MISS'
-	});
+	const body = url.pathname === '/v1/verdict' ? data.verdict : data.forecast;
+	send(res, 200, scaleEfforts(body, area.m2), { 'X-Cache': 'MISS' });
 });
 
 server.listen(PORT, () => {

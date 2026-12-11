@@ -5,33 +5,7 @@
 		dark --prefersdark;
 }
 
-/* Snow condition, an ordinal ramp from soft to hard (one hue, light to dark; flipped in dark
-   mode). Validated with the dataviz ramp checks against base-100 in each theme. */
-:root {
-	--condition-powder: #86b6ef;
-	--condition-wet: #5598e7;
-	--condition-slush: #2a78d6;
-	--condition-crust: #1c5cab;
-	--condition-ice: #104281;
-}
-@media (prefers-color-scheme: dark) {
-	:root:where(:not([data-theme='light'])) {
-		--condition-powder: #1c5cab;
-		--condition-wet: #2a78d6;
-		--condition-slush: #5598e7;
-		--condition-crust: #86b6ef;
-		--condition-ice: #b7d3f6;
-	}
-}
-:root[data-theme='dark'] {
-	--condition-powder: #1c5cab;
-	--condition-wet: #2a78d6;
-	--condition-slush: #5598e7;
-	--condition-crust: #86b6ef;
-	--condition-ice: #b7d3f6;
-}
-
-/* The user's own step in the timeline. Dark mode darkens its primary, so the light text on it
+/* The user's own step on the chart: a shovel time. Dark mode darkens its primary, so the light text on it
    passes WCAG AA for small text: 5.9:1, where primary itself gives 4.1:1 (light: 6.8:1). */
 :root {
 	--step-action: var(--color-primary);

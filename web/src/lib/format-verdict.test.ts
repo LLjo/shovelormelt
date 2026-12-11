@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlannedPass, Verdict } from './api.ts';
-import { cleared, headline, passTimes, plainReason, reasonBody, snowingNow } from './format.ts';
+import { cleared, headline, passTimes, plainReason, reasonBody, workText } from './format.ts';
 
 // What the page says about a verdict: the headline, the plan's times, the reason, the clearing.
 
@@ -30,7 +30,7 @@ const pass = (at: string): PlannedPass => ({
 });
 
 describe('headline', () => {
-	it('no_snow, no_need and shovel_now', () => {
+	it('no_snow and no_need', () => {
 		expect(headline({ ...base, verdict: 'no_snow' })).toEqual({
 			title: 'Nothing to shovel',
 			detail: null
@@ -39,13 +39,26 @@ describe('headline', () => {
 			title: 'No need to shovel',
 			detail: null
 		});
+	});
+
+	it('shovel_now says when the next ones are', () => {
 		const now = pass('2026-12-10T13:00:00+01:00');
 		expect(headline({ ...base, plan: [now] })).toEqual({ title: 'Shovel now', detail: null });
-		expect(headline({ ...base, plan: [now, pass('2026-12-11T02:00:00+01:00')] }).detail).toBe(
-			'Then again tomorrow 02:00'
+		expect(headline({ ...base, plan: [now, pass('2026-12-10T22:00:00+01:00')] }).detail).toBe(
+			'Then again at 22:00'
 		);
-		const three = [now, pass('2026-12-11T02:00:00+01:00'), pass('2026-12-11T10:00:00+01:00')];
-		expect(headline({ ...base, plan: three }).detail).toBe('Then again tomorrow 02:00 and 10:00');
+		expect(headline({ ...base, plan: [now, pass('2026-12-11T07:00:00+01:00')] }).detail).toBe(
+			'Then again tomorrow at 07:00'
+		);
+		const three = [
+			now,
+			pass('2026-12-10T22:00:00+01:00'),
+			pass('2026-12-11T02:00:00+01:00'),
+			pass('2026-12-11T10:00:00+01:00')
+		];
+		expect(headline({ ...base, plan: three }).detail).toBe(
+			'Then again at 22:00, tomorrow at 02:00 and 10:00'
+		);
 	});
 
 	it('shovel_later says when, relative to the local day', () => {
@@ -67,34 +80,17 @@ describe('headline', () => {
 		);
 	});
 
-	it('shovel_later waits while the snow that stops at the pass is falling', () => {
+	it('shovel_later never says "wait until it stops": the why says when it stops', () => {
 		const at22 = pass('2026-12-10T22:00:00+01:00');
-		const spell = (from: string, until: string | null) => ({
-			from,
-			until,
+		const spell = {
+			from: '2026-12-10T13:00:00+01:00',
+			until: '2026-12-10T22:00:00+01:00',
 			snowfall_cm: 4,
 			depth_cm: 5
-		});
-		const later = (snowfall: Verdict['snowfall']) =>
-			headline({ ...base, verdict: 'shovel_later', plan: [at22], snowfall });
-		// 12:00Z is 13:00 there: snowing in the current hour.
-		expect(later([spell('2026-12-10T13:00:00+01:00', '2026-12-10T22:00:00+01:00')])).toEqual({
-			title: 'Wait until it stops',
-			detail: 'Then shovel after 22:00'
-		});
-		// The same instant at another offset.
-		expect(later([spell('2026-12-10T12:00:00Z', '2026-12-10T21:00:00Z')]).title).toBe(
-			'Wait until it stops'
+		};
+		expect(headline({ ...base, verdict: 'shovel_later', plan: [at22], snowfall: [spell] })).toEqual(
+			{ title: 'Shovel after 22:00', detail: null }
 		);
-		// Snow that starts later, or stops at another time, is not waited for in the headline.
-		expect(later([spell('2026-12-10T15:00:00+01:00', '2026-12-10T22:00:00+01:00')])).toEqual({
-			title: 'Shovel after 22:00',
-			detail: null
-		});
-		expect(later([spell('2026-12-10T13:00:00+01:00', '2026-12-10T16:00:00+01:00')]).title).toBe(
-			'Shovel after 22:00'
-		);
-		expect(later([spell('2026-12-10T13:00:00+01:00', null)]).title).toBe('Shovel after 22:00');
 	});
 
 	it('shovel_twice lists the passes', () => {
@@ -103,6 +99,10 @@ describe('headline', () => {
 			title: 'Shovel twice',
 			detail: 'Tomorrow 04:00 and 14:00'
 		});
+		const today = ['2026-12-10T13:00:00+01:00', '2026-12-11T07:00:00+01:00'].map(pass);
+		expect(headline({ ...base, verdict: 'shovel_twice', plan: today }).detail).toBe(
+			'Now and tomorrow 07:00'
+		);
 		const three = [...plan, pass('2026-12-12T00:00:00+01:00')];
 		expect(headline({ ...base, verdict: 'shovel_twice', plan: three })).toEqual({
 			title: 'Shovel 3 times',
@@ -110,29 +110,26 @@ describe('headline', () => {
 		});
 	});
 
-	it('skip_it_melts says tonight, morning, tomorrow or a weekday from melt_by', () => {
+	it('skip_it_melts says when it is gone', () => {
 		const skip = (melt_by: string, generated_at = base.generated_at) =>
 			headline({ ...base, verdict: 'skip_it_melts', melt_by, generated_at });
 		expect(skip('2026-12-10T23:00:00+01:00')).toEqual({
-			title: 'Skip it — melts by tonight',
-			detail: 'Melted by Thu 23:00'
+			title: 'Leave it, it melts',
+			detail: 'Gone by 23:00 tonight'
 		});
-		expect(skip('2026-12-10T15:00:00+01:00').title).toBe('Skip it — melts by today');
-		// Just past midnight still reads as tonight.
-		expect(skip('2026-12-11T02:00:00+01:00').title).toBe('Skip it — melts by tonight');
-		expect(skip('2026-12-11T08:00:00+01:00').title).toBe('Skip it — melts by tomorrow morning');
-		expect(skip('2026-12-11T13:00:00+01:00').title).toBe('Skip it — melts by tomorrow');
-		expect(skip('2026-12-12T09:00:00+01:00').title).toBe('Skip it — melts by Saturday');
-		// Generated at Thu 23:30Z = Fri 00:30 local: a melt at Fri 05:00 is the same night.
-		expect(skip('2026-12-11T05:00:00+01:00', '2026-12-10T23:30:00Z').title).toBe(
-			'Skip it — melts by tonight'
+		expect(skip('2026-12-10T15:00:00+01:00').detail).toBe('Gone by 15:00 today');
+		expect(skip('2026-12-11T09:00:00+01:00').detail).toBe('Gone by tomorrow 09:00');
+		expect(skip('2026-12-12T14:00:00+01:00').detail).toBe('Gone by Sat 14:00');
+		// Generated at Thu 23:30Z = Fri 00:30 local: Fri 05:00 is the same day, at night.
+		expect(skip('2026-12-11T05:00:00+01:00', '2026-12-10T23:30:00Z').detail).toBe(
+			'Gone by 05:00 tonight'
 		);
 	});
 
 	it('survives a missing or broken melt_by', () => {
 		for (const melt_by of [null, 'garbage']) {
 			expect(headline({ ...base, verdict: 'skip_it_melts', melt_by })).toEqual({
-				title: 'Skip it — it melts',
+				title: 'Leave it, it melts',
 				detail: null
 			});
 		}
@@ -254,15 +251,33 @@ describe('plainReason', () => {
 	});
 });
 
-describe('snowingNow', () => {
-	it('is true when a spell started by generated_at', () => {
-		const spell = { until: null, snowfall_cm: 1, depth_cm: 1 };
-		expect(snowingNow(base)).toBe(false);
-		expect(
-			snowingNow({ ...base, snowfall: [{ ...spell, from: '2026-12-10T13:00:00+01:00' }] })
-		).toBe(true);
-		expect(
-			snowingNow({ ...base, snowfall: [{ ...spell, from: '2026-12-10T14:00:00+01:00' }] })
-		).toBe(false);
+describe('workText', () => {
+	const alt = (n: number, effort: number) => ({
+		plan: Array.from({ length: n }, () => pass('2026-12-10T15:00:00+01:00')),
+		expected_effort: effort
+	});
+
+	it('adds up the passes of the plan', () => {
+		const plan = [pass('2026-12-10T15:00:00+01:00'), pass('2026-12-11T07:00:00+01:00')];
+		expect(workText({ ...base, plan })).toBe('about 1 h of work');
+		expect(workText({ ...base, plan: [pass('2026-12-10T15:00:00+01:00')] })).toBe(
+			'about 30 min of work'
+		);
+	});
+
+	it('says what leaving it saves when it melts: the cheapest way to shovel it', () => {
+		const melts = {
+			...base,
+			verdict: 'skip_it_melts' as const,
+			alternatives: [alt(0, 12), alt(2, 70), alt(1, 40)]
+		};
+		expect(workText(melts)).toBe('Saves you about 40 min');
+		expect(workText({ ...melts, alternatives: [alt(0, 12)] })).toBe('No work');
+		expect(workText({ ...melts, alternatives: [] })).toBe('No work');
+	});
+
+	it('says no work for no need and no snow', () => {
+		expect(workText({ ...base, verdict: 'no_need' })).toBe('No work today');
+		expect(workText({ ...base, verdict: 'no_snow' })).toBe('No work today');
 	});
 });

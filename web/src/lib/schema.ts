@@ -17,6 +17,7 @@ export type SnowCondition = (typeof SNOW_CONDITIONS)[number];
 export const ERROR_CODES = [
 	'invalid_coordinates',
 	'invalid_shoveled_at',
+	'invalid_area',
 	'rate_limited',
 	'upstream_unavailable',
 	'upstream_invalid',
@@ -28,7 +29,8 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /**
- * One shovel pass. `expected_effort` is roughly minutes for a 50 m² driveway. `snow_stops`:
+ * One shovel pass. `expected_effort` is roughly minutes for the driveway in `area_m2` (50 m² by
+ * default). `snow_stops`:
  * it snows until this time and stays dry for a while after ("after 15:00").
  */
 export interface PlannedPass {
