@@ -1,33 +1,78 @@
-import type { PlannedPass, ProjectedHour, SnowCondition } from './api.ts';
-import { dayClock, dayClockAt, formatCm, parseTime, round2 } from './format.ts';
+import type { PlannedPass, ProjectedHour, SnowCondition, Verdict } from './api.ts';
+import {
+	clock,
+	dayClock,
+	dayClockAt,
+	formatCm,
+	parseTime,
+	passTimes,
+	relativeDay,
+	roughMinutes,
+	round2,
+	startedBy
+} from './format.ts';
 
-// Geometry for the snow-depth chart, in a 0..100 x 0..100 box with y pointing down.
-// The SVG stretches it to any size; the labels are HTML positioned by percent.
+// Geometry for the snow chart, in a 0..100 x 0..100 box with y pointing down. The SVG stretches
+// it to any size; the labels are HTML positioned by percent. x is time: 0 is now, 100 is the end
+// of the window.
 
 export const WINDOW_HOURS = 48;
+/** A phone shows fewer hours, so the first ones are not squeezed into a corner. */
+export const PHONE_WINDOW_HOURS = 30;
 const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 const NICE_MAX = [2, 5, 10, 20, 50, 100, 200];
-const TICK_INDICES = [0, 12, 24, 36];
+/** Nights run from 18:00 to 06:00 local. */
+const NIGHT_FROM = 18;
+const NIGHT_TO = 6;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const FROZEN: (SnowCondition | null)[] = ['crust', 'ice'];
+
+export type Anchor = 'start' | 'center' | 'end';
+
+/** Left-align a label near the left edge, right-align near the right edge, else centre it. */
+export function anchorAt(x: number): Anchor {
+	return x < 12 ? 'start' : x > 88 ? 'end' : 'center';
+}
+
+/** A label above the plot: a shovel time with its minutes, or "Gone". */
+export interface Callout {
+	x: number;
+	anchor: Anchor;
+	/** `"15:00"`, `"now"`, `"tomorrow 07:00"`. */
+	time: string;
+	/** `"30 min"`; null for "Gone". */
+	minutes: string | null;
+}
+
+/** A spell of snow or rain, as a bar under the callouts. */
+export interface Weather {
+	x: number;
+	width: number;
+	kind: 'snow' | 'rain';
+}
+
+/** Today, tonight, tomorrow: a stretch of the window with a name; nights are shaded. */
+export interface DayPart {
+	x: number;
+	width: number;
+	/** How many hours wide, to hide the name on a phone when it does not fit. */
+	hours: number;
+	label: string;
+	night: boolean;
+}
 
 export interface Tick {
 	x: number;
 	label: string;
-	/** Shown on narrow screens too. */
+	/** Every 12 h; the others are hidden on a narrow chart. */
 	primary: boolean;
 }
 
-/** A shovel pass, numbered as in the plan. */
-export interface PassMark {
+export interface Note {
 	x: number;
-	n: number;
-	label: string;
-}
-
-/** A run of hours in one snow condition, for the band under the chart. */
-export interface Band {
-	x: number;
-	width: number;
-	condition: SnowCondition;
+	anchor: Anchor;
+	text: string;
 }
 
 /** One point of the chart, for the hover readout and the table. */
@@ -36,31 +81,30 @@ export interface ChartPoint {
 	label: string;
 	cm: number;
 	condition: SnowCondition | null;
-	/** Effort to clear it at that hour; null for "now", which the projection does not price. */
+	/** Minutes to clear it at that hour; null for "now", which the projection does not price. */
 	effort: number | null;
 }
 
-export interface DepthChart {
-	area: string;
-	line: string;
+export interface PlanChart {
+	windowHours: number;
+	/** The top of the y axis, in cm. */
 	max: number;
-	meltX: number | null;
-	passes: PassMark[];
-	/** When the user cleared the snow: at the last point at or before it, or the left edge. */
-	cleared: { x: number; label: string } | null;
-	bands: Band[];
-	points: ChartPoint[];
+	/** Snow if you shovel: the line, and the fill under it. Equals `leave` with no plan. */
+	line: string;
+	area: string;
+	/** Snow if you leave it. */
+	leave: string;
+	hasPlan: boolean;
+	/** The dot at the left edge: `y` is percent from the top. */
+	now: { y: number; label: string };
+	passes: Callout[];
+	gone: Callout | null;
+	weather: Weather[];
+	parts: DayPart[];
+	notes: Note[];
 	ticks: Tick[];
+	points: ChartPoint[];
 	summary: string;
-}
-
-export interface ChartExtras {
-	/** The verdict's plan, marked on the chart. */
-	plan?: PlannedPass[];
-	/** The verdict's condition now, for the "now" point. */
-	nowCondition?: SnowCondition | null;
-	/** When the user cleared the snow, as the verdict echoes it. */
-	shoveledAt?: string | null;
 }
 
 interface Point {
@@ -71,139 +115,271 @@ interface Point {
 	effort: number | null;
 }
 
+/** `"15:00"` today, `"Fri 07:00"` another day: short, for a label on the chart. */
+function chartClock(iso: string, generatedAt: string): string {
+	return relativeDay(iso, generatedAt) === '' ? clock(iso) : dayClock(iso);
+}
+
 export function niceMax(peak: number): number {
 	return NICE_MAX.find((m) => m >= peak) ?? Math.ceil(peak / 100) * 100;
 }
 
 /**
- * The chart for the next 48 hours. Each projected hour is the depth at the END of that hour,
- * so the first one is up to an hour ahead; `nowCm` (the verdict's current depth) is drawn one
- * hour before it as "Now".
+ * The first hour whose snow is crust or ice after being something else, if nobody shovels:
+ * "it freezes". `before` is the condition ahead of the first hour; only hours after `afterMs`
+ * count.
  */
-export function depthChart(
+export function firstFreeze(
 	hours: ProjectedHour[],
-	meltBy: string | null,
-	nowCm: number | null = null,
-	{ plan = [], nowCondition = null, shoveledAt = null }: ChartExtras = {}
-): DepthChart | null {
+	before: SnowCondition | null,
+	afterMs = -Infinity
+): ProjectedHour | null {
+	let prev = before;
+	for (const h of hours) {
+		const t = parseTime(h.time);
+		if (
+			t !== null &&
+			t.utcMs > afterMs &&
+			FROZEN.includes(h.condition) &&
+			prev !== null &&
+			!FROZEN.includes(prev)
+		) {
+			return h;
+		}
+		prev = h.condition;
+	}
+	return null;
+}
+
+/**
+ * The depth if the passes are shovelled: after each pass it is what fell since, so the line
+ * drops straight to 0 at the pass. A drawing of the plan, not an engine projection: it takes
+ * the leave-it depths and subtracts the depth at the last pass, which is close because the
+ * snow that is left alone melts and settles about the same either way. `passAt` are indices
+ * into `xs`/`cms`.
+ */
+export function withPlan(xs: number[], cms: number[], passAt: number[]): [number, number][] {
+	const out: [number, number][] = [];
+	let base = 0;
+	cms.forEach((cm, i) => {
+		const x = xs[i] ?? 0;
+		if (passAt.includes(i)) {
+			out.push([x, Math.max(0, cm - base)]);
+			base = cm;
+		}
+		out.push([x, Math.max(0, cm - base)]);
+	});
+	return out;
+}
+
+/** Day parts across `[startMs, endMs]`, named for the day of `startMs` at `offsetMinutes`. */
+function dayParts(startMs: number, endMs: number, offsetMinutes: number): DayPart[] {
+	const shift = offsetMinutes * 60_000;
+	const start = startMs + shift;
+	const end = endMs + shift;
+	const startDay = Math.floor(start / DAY_MS);
+	const edges = [start];
+	for (let d = startDay; d * DAY_MS < end; d++) {
+		for (const h of [NIGHT_TO, NIGHT_FROM]) {
+			const at = d * DAY_MS + h * HOUR_MS;
+			if (at > start && at < end) edges.push(at);
+		}
+	}
+	edges.push(end);
+	const span = end - start;
+	const parts: DayPart[] = [];
+	for (let i = 0; i < edges.length - 1; i++) {
+		const from = edges[i] ?? start;
+		const to = edges[i + 1] ?? end;
+		const day = Math.floor(from / DAY_MS);
+		const hourOfDay = (from - day * DAY_MS) / HOUR_MS;
+		const night = hourOfDay >= NIGHT_FROM || hourOfDay < NIGHT_TO;
+		const date = night && hourOfDay < NIGHT_TO ? day - 1 : day;
+		const ahead = date - startDay;
+		const label = night
+			? ahead === 0
+				? 'Tonight'
+				: 'Night'
+			: ahead === 0
+				? 'Today'
+				: ahead === 1
+					? 'Tomorrow'
+					: (WEEKDAYS[new Date(from).getUTCDay()] ?? '');
+		parts.push({
+			x: round2(((from - start) / span) * 100),
+			width: round2(((to - from) / span) * 100),
+			hours: (to - from) / HOUR_MS,
+			label,
+			night
+		});
+	}
+	return parts;
+}
+
+/** Time labels every 6 hours on the local clock: `"12:00"`. */
+function ticks(startMs: number, endMs: number, offsetMinutes: number): Tick[] {
+	const shift = offsetMinutes * 60_000;
+	const span = endMs - startMs;
+	const out: Tick[] = [];
+	const first = Math.ceil((startMs + shift) / (6 * HOUR_MS)) * 6 * HOUR_MS;
+	for (let at = first; at < endMs + shift; at += 6 * HOUR_MS) {
+		const x = round2(((at - shift - startMs) / span) * 100);
+		if (x < 3 || x > 97) continue;
+		const hh = new Date(at).getUTCHours();
+		out.push({ x, label: `${String(hh).padStart(2, '0')}:00`, primary: hh % 12 === 0 });
+	}
+	return out;
+}
+
+/** Runs of hours with rain, each hour owning the half-hour either side. */
+function rainRuns(hours: ProjectedHour[]): [number, number][] {
+	const runs: [number, number][] = [];
+	let open: [number, number] | null = null;
+	for (const h of hours) {
+		const t = parseTime(h.time);
+		if (!t || h.rain_mm < 0.1) {
+			open = null;
+			continue;
+		}
+		if (open) open[1] = t.utcMs + HOUR_MS / 2;
+		else runs.push((open = [t.utcMs - HOUR_MS / 2, t.utcMs + HOUR_MS / 2]));
+	}
+	return runs;
+}
+
+/**
+ * The chart for the next `windowHours` hours: the first projected hour is up to an hour
+ * ahead (each depth is at the END of its hour), so "now" is drawn one hour before it.
+ */
+export function planChart(
+	v: Verdict,
+	allHours: ProjectedHour[],
+	windowHours: number = WINDOW_HOURS
+): PlanChart | null {
+	const hours = allHours.slice(0, windowHours);
 	const points: Point[] = [];
-	for (const h of hours.slice(0, WINDOW_HOURS)) {
+	for (const h of hours) {
 		const t = parseTime(h.time);
 		if (t) {
 			points.push({ ...t, cm: h.snow_depth_cm, condition: h.condition, effort: h.shovel_effort });
 		}
 	}
 	const firstHour = points[0];
-	if (nowCm !== null && firstHour) {
-		points.unshift({
-			...firstHour,
-			utcMs: firstHour.utcMs - HOUR_MS,
-			cm: nowCm,
-			condition: nowCondition,
-			effort: null
-		});
-	}
-	const first = points[0];
-	const last = points[points.length - 1];
-	if (points.length < 2 || !first || !last) return null;
-
-	const lastIndex = points.length - 1;
-	const max = niceMax(Math.max(...points.map((p) => p.cm)));
-	const xAt = (i: number) => round2((i / lastIndex) * 100);
-	const yAt = (cm: number) => round2(100 - (Math.min(Math.max(cm, 0), max) / max) * 100);
-
-	const coords = points.map((p, i) => `${xAt(i)},${yAt(p.cm)}`);
-	const line = `M${coords.join('L')}`;
-	const area = `${line}L100,100L0,100Z`;
-
-	/** The first point at or after `iso`, if the chart reaches it. */
-	const indexOf = (iso: string): number | null => {
-		const t = parseTime(iso);
-		const index = t ? points.findIndex((p) => p.utcMs >= t.utcMs) : -1;
-		return index >= 0 ? index : null;
-	};
-
-	let meltX: number | null = null;
-	let meltLabel = '';
-	const meltIndex = meltBy === null ? null : indexOf(meltBy);
-	if (meltBy !== null && meltIndex !== null) {
-		meltX = xAt(meltIndex);
-		meltLabel = dayClock(meltBy);
-	}
-
-	const passes: PassMark[] = [];
-	plan.forEach((pass, i) => {
-		const index = indexOf(pass.at);
-		if (index !== null) passes.push({ x: xAt(index), n: i + 1, label: dayClock(pass.at) });
+	if (!firstHour) return null;
+	const origin = firstHour.utcMs - HOUR_MS;
+	const windowMs = windowHours * HOUR_MS;
+	const end = origin + windowMs;
+	const offset = firstHour.offsetMinutes;
+	points.unshift({
+		...firstHour,
+		utcMs: origin,
+		cm: v.current_snow_cm,
+		condition: v.snow_condition_now,
+		effort: null
 	});
 
-	// At the last point at or before it: "Now" for any time up to now.
-	const clearedAt = shoveledAt === null ? null : parseTime(shoveledAt);
-	const cleared =
-		shoveledAt !== null && clearedAt
-			? {
-					x: xAt(
-						Math.max(
-							0,
-							points.findLastIndex((p) => p.utcMs <= clearedAt.utcMs)
-						)
-					),
-					label: dayClock(shoveledAt)
-				}
-			: null;
+	const xOf = (ms: number) => round2(Math.min(100, Math.max(0, ((ms - origin) / windowMs) * 100)));
+	const xs = points.map((p) => xOf(p.utcMs));
+	const max = niceMax(Math.max(...points.map((p) => p.cm)) * 1.15);
+	const yOf = (cm: number) => round2(100 - (Math.min(Math.max(cm, 0), max) / max) * 100);
+	const path = (pts: [number, number][]) =>
+		pts.map(([x, cm], i) => `${i ? 'L' : 'M'}${x} ${yOf(cm)}`).join(' ');
 
-	const label = (p: Point, i: number) =>
-		i === 0 && nowCm !== null ? 'Now' : dayClockAt(p.utcMs, p.offsetMinutes);
-	const chartPoints = points.map((p, i) => ({
-		x: xAt(i),
-		label: label(p, i),
+	// The first point at or after each pass; a pass that has begun is at the left edge.
+	const planned: { pass: PlannedPass; index: number }[] = [];
+	for (const pass of v.plan) {
+		const t = parseTime(pass.at);
+		const index = t ? points.findIndex((p) => p.utcMs >= t.utcMs) : -1;
+		if (index >= 0) planned.push({ pass, index });
+	}
+	const hasPlan = planned.length > 0;
+	const leave = path(points.map((p, i) => [xs[i] ?? 0, p.cm]));
+	const line = hasPlan
+		? path(
+				withPlan(
+					xs,
+					points.map((p) => p.cm),
+					planned.map((p) => p.index)
+				)
+			)
+		: leave;
+
+	const passes: Callout[] = planned.map(({ pass, index }) => {
+		const x = xs[index] ?? 0;
+		return {
+			x,
+			anchor: anchorAt(x),
+			time: startedBy(pass.at, v.generated_at) ? 'now' : chartClock(pass.at, v.generated_at),
+			minutes: roughMinutes(pass.expected_effort)
+		};
+	});
+
+	const meltAt = v.melt_by === null ? null : parseTime(v.melt_by);
+	let gone: Callout | null = null;
+	if (v.melt_by !== null && meltAt && meltAt.utcMs <= end) {
+		const x = xOf(meltAt.utcMs);
+		gone = {
+			x,
+			anchor: anchorAt(x),
+			time: chartClock(v.melt_by, v.generated_at),
+			minutes: null
+		};
+	}
+
+	const weather: Weather[] = [];
+	const bar = (kind: Weather['kind'], from: number, to: number) => {
+		const a = Math.max(from, origin);
+		const b = Math.min(to, end);
+		if (b > a) weather.push({ kind, x: xOf(a), width: round2(((b - a) / windowMs) * 100) });
+	};
+	for (const s of v.snowfall) {
+		const from = parseTime(s.from);
+		const until = s.until === null ? { utcMs: end } : parseTime(s.until);
+		if (from && until) bar('snow', from.utcMs, until.utcMs);
+	}
+	for (const [from, to] of rainRuns(hours)) bar('rain', from, to);
+
+	const notes: Note[] = [];
+	const frozen = firstFreeze(hours, v.snow_condition_now);
+	const frozenAt = frozen ? parseTime(frozen.time) : null;
+	if (frozenAt) {
+		const x = xOf(frozenAt.utcMs);
+		notes.push({ x, anchor: anchorAt(x), text: 'Freezes' });
+	}
+
+	const chartPoints: ChartPoint[] = points.map((p, i) => ({
+		x: xs[i] ?? 0,
+		label: i === 0 ? 'Now' : dayClockAt(p.utcMs, p.offsetMinutes),
 		cm: p.cm,
 		condition: p.condition,
 		effort: p.effort
 	}));
 
-	// Runs of neighbouring points in one condition; each point owns the half-hour either side.
-	const runs: { from: number; to: number; condition: SnowCondition }[] = [];
-	points.forEach((p, i) => {
-		const last = runs[runs.length - 1];
-		if (p.condition === null) return;
-		if (last && last.condition === p.condition && last.to === i - 1) last.to = i;
-		else runs.push({ from: i, to: i, condition: p.condition });
-	});
-	const edge = (i: number) => Math.min(100, Math.max(0, ((i - 0.5) / lastIndex) * 100));
-	const bands: Band[] = runs.map((r) => ({
-		x: round2(edge(r.from)),
-		width: round2(edge(r.to + 1) - edge(r.from)),
-		condition: r.condition
-	}));
-
-	const ticks: Tick[] = [...TICK_INDICES.filter((i) => i < lastIndex), lastIndex].map((i) => {
-		const p = points[i];
-		return {
-			x: xAt(i),
-			label: i === 0 ? 'Now' : p ? dayClockAt(p.utcMs, p.offsetMinutes) : '',
-			primary: i === 0 || i === 24 || i === lastIndex
-		};
-	});
-
-	const span = Math.round((last.utcMs - first.utcMs) / HOUR_MS) + (nowCm === null ? 1 : 0);
-	let summary = `Snow depth over the next ${span} hours: from ${formatCm(first.cm)} to ${formatCm(last.cm)}`;
-	summary += meltX !== null ? `, melted by ${meltLabel}.` : '.';
-	if (passes.length > 0) {
-		summary += ` Shovel at ${passes.map((p) => p.label).join(', then ')}.`;
+	let summary = `Snow on the driveway over the next ${windowHours} hours: ${formatCm(v.current_snow_cm)} now`;
+	if (hasPlan) {
+		summary += `, shovel ${passTimes(
+			planned.map((p) => p.pass),
+			v.generated_at
+		)}`;
 	}
-	if (cleared) summary += ` You cleared it ${cleared.label}.`;
+	if (gone) summary += `, all gone by ${gone.time}`;
+	summary += '.';
 
 	return {
-		area,
-		line,
+		windowHours,
 		max,
-		meltX,
+		line,
+		area: `${line} L100 100 L0 100 Z`,
+		leave,
+		hasPlan,
+		now: { y: yOf(v.current_snow_cm), label: `Now ${formatCm(v.current_snow_cm)}` },
 		passes,
-		cleared,
-		bands,
+		gone,
+		weather,
+		parts: dayParts(origin, end, offset),
+		notes,
+		ticks: ticks(origin, end, offset),
 		points: chartPoints,
-		ticks,
 		summary
 	};
 }

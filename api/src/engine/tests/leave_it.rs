@@ -147,6 +147,7 @@ fn no_alternative_takes_the_plans_effort() {
             &i.weather[..i.window],
             &i.weather[i.window..],
             &vec![false; i.window + 1],
+            Driveway::default(),
         );
         let effort = o.best.effort();
         for (_, a) in &o.alternatives {

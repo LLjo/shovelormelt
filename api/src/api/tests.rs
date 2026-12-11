@@ -1,5 +1,6 @@
 //! The API end to end over Open-Meteo fixtures, checked against `openapi.json`.
 
+mod area;
 mod limits;
 mod plan;
 mod schema;

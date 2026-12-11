@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	clock,
-	confidence,
 	dayClock,
 	formatCm,
 	formatEffort,
 	formatWait,
+	howSure,
 	localParts,
 	offsetOf,
 	parseTime,
@@ -15,7 +15,7 @@ import {
 	roughMinutes
 } from './format.ts';
 
-// Times, efforts, depths and confidence; the verdict's wording is in `format-verdict.test.ts`.
+// Times, efforts, depths and how sure; the verdict's wording is in `format-verdict.test.ts`.
 
 const GENERATED_AT = '2026-12-10T12:00:00Z';
 
@@ -117,20 +117,15 @@ describe('formatCm', () => {
 	])('%d -> %s', (n, s) => expect(formatCm(n)).toBe(s));
 });
 
-describe('confidence', () => {
+describe('howSure', () => {
 	it.each([
-		[0.93, 'High confidence', 93],
-		[0.8, 'High confidence', 80],
-		[0.79, 'Medium confidence', 79],
-		[0.6, 'Medium confidence', 60],
-		[0.59, 'Low confidence', 59],
-		[0, 'Low confidence', 0]
-	])('%d', (c, label, percent) => expect(confidence(c)).toEqual({ label, percent }));
-
-	it('never shows -0 %', () => {
-		expect(Object.is(confidence(-0).percent, 0)).toBe(true);
-		expect(Object.is(confidence(-0.001).percent, 0)).toBe(true);
-	});
+		[1, 'Very likely'],
+		[0.8, 'Very likely'],
+		[0.79, 'Likely'],
+		[0.6, 'Likely'],
+		[0.59, 'Not sure yet'],
+		[0, 'Not sure yet']
+	])('%d is %s', (c, words) => expect(howSure(c)).toBe(words));
 });
 
 describe('relativeDay and roughCm', () => {

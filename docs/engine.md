@@ -15,6 +15,7 @@ The engine is pure. It makes no network calls and never reads a clock: the calle
 `assess_with` takes `Preferences`:
 
 - `shoveled_at`: the user cleared the snow at this time (the API's `shoveled_at`). See "The pack now" below.
+- `driveway`: the area the effort is for (the API's `area_m2`, 50 m² by default). See [Effort model](#effort-model).
 - `clear_by` ("the driveway must be clear by 07:30 every day"), a hook for later. The API never sets it, and there is no UI for it.
 
 ## Input
@@ -147,7 +148,9 @@ The levels sort the labels, the projection and the sentences. The costs the plan
 
 ## Effort model
 
-`api/src/engine/effort.rs`. Effort is roughly minutes of work for a 50 m² driveway. Only the ratios between plans matter for the choice, but the minutes are shown to people, so they should be plausible: a 10 cm snowfall of cold powder takes 25 to 40 minutes, and 10 cm of settled snow about an hour.
+`api/src/engine/effort.rs`. Effort is roughly minutes of work for a driveway of `Driveway::area_m2`, 50 m² by default. Only the ratios between plans matter for the choice, but the minutes are shown to people, so they should be plausible: a 10 cm snowfall of cold powder takes 25 to 40 minutes, and 10 cm of settled snow about an hour.
+
+**Driveway.** The effort constants are for 50 m² (`Driveway::REFERENCE_M2`). A `Driveway` scales the *work* of moving the snow by `area_m2 / 50` (`work`, and so `pass_effort`, `clear_effort` and what is left at the end). It leaves the rest as it is: the overhead of a pass (getting ready, the edges), the nuisance of snow lying around (a cost per household, not per m²), the cost of a missed deadline. So a bigger driveway never costs less, and, because setup does not grow, the planner's choice changes with it: on a large driveway the work dominates and clearing in several smaller passes can win, as in `heavy_snowfall`, where 5 m² gives one pass and 2000 m² gives four. The driveway is threaded through the planner (`plan::search` to the segment tables), not applied to the minutes afterwards, so the plan chosen is the one that is cheapest for that area.
 
 **Hardness** of a layer is the effort per kg relative to pushing powder:
 
@@ -270,7 +273,7 @@ The label comes from the chosen plan:
 
 A pass is described the way it was priced, over the 13 versions: `plan[].expected_effort` and `plan[].depth_cm` are their means for the pack just before the pass. `plan[].condition` is the forecast as is, which has snow, ice or slush at every pass. `depth_cm` is at least 0.1 cm (`MIN_PASS_DEPTH_CM`), and the sentences in `reason` give depths under 1 cm with a decimal, so no pass is ever "0 cm". The chart, `hourly_projection`, is the forecast as is. It can show less snow at a pass than the pass's `depth_cm`, the mean over the versions. `plan[].snow_stops` is true when it snowed in the hour before the pass and the next 6 hours are dry (`SNOW_STOP_HOURS`): the web app then says "Shovel after 15:00", and otherwise "Shovel at 22:00".
 
-`snowfall` lists the snow that starts falling in the window, spell by spell (`plan::spells`): hours with snowfall in the forecast as is, fewer than 6 dry hours apart, so a spell stops where the planner has the snow stop, and a pass with `snow_stops` is at the end of one. A spell runs `from` the start of its first hour with snowfall `until` the end of its last; `until` is null when the forecast's last hour still has snowfall. Spells that add less than a trace (`TRACE_KG_M2`) are flurries and left out. `snowfall_cm` is the forecast's snowfall over the spell, and `depth_cm` the snow on the ground when it stops (or when the forecast ends) in the forecast as is, along the chosen plan (`plan::path`): snow a pass cleared before then does not count, so it is what the user sees then if they follow the plan. The web app's timeline says when the snow starts and stops from it.
+`snowfall` lists the snow that starts falling in the window, spell by spell (`plan::spells`): hours with snowfall in the forecast as is, fewer than 6 dry hours apart, so a spell stops where the planner has the snow stop, and a pass with `snow_stops` is at the end of one. A spell runs `from` the start of its first hour with snowfall `until` the end of its last; `until` is null when the forecast's last hour still has snowfall. Spells that add less than a trace (`TRACE_KG_M2`) are flurries and left out. `snowfall_cm` is the forecast's snowfall over the spell, and `depth_cm` the snow on the ground when it stops (or when the forecast ends) in the forecast as is, along the chosen plan (`plan::path`): snow a pass cleared before then does not count, so it is what the user sees then if they follow the plan. The web app's chart shows when the snow starts and stops from it.
 
 ## Reason
 

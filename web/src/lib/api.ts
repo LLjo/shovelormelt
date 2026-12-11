@@ -1,5 +1,6 @@
 import { PUBLIC_API_BASE } from '$app/env/public';
 
+import { AREA_DEFAULT } from './area.ts';
 import {
 	isErrorCode,
 	isForecast,
@@ -40,6 +41,8 @@ export interface RequestOptions {
 	base?: string;
 	/** When the user cleared the snow, as RFC 3339; the API then counts only what fell since. */
 	shoveledAt?: string | null;
+	/** The driveway in m²; the effort scales with it. Left out of the URL at the default, 50. */
+	areaM2?: number;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -137,8 +140,10 @@ export async function getJson<T>(
 }
 
 function endpoint(path: string, lat: number, lon: number, opts: RequestOptions): string {
-	const url = `${opts.base ?? PUBLIC_API_BASE}${path}?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`;
-	return opts.shoveledAt ? `${url}&shoveled_at=${encodeURIComponent(opts.shoveledAt)}` : url;
+	let url = `${opts.base ?? PUBLIC_API_BASE}${path}?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`;
+	if (opts.shoveledAt) url += `&shoveled_at=${encodeURIComponent(opts.shoveledAt)}`;
+	if (opts.areaM2 !== undefined && opts.areaM2 !== AREA_DEFAULT) url += `&area_m2=${opts.areaM2}`;
+	return url;
 }
 
 /**

@@ -24,7 +24,7 @@ use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 
 use crate::snowpack::{Condition, MeltDrivers, Pack};
 use crate::weather::{Forecast, Hour};
-use effort::{clear_effort, load, something_to_clear};
+use effort::{clear_effort, load, something_to_clear, Driveway};
 use ensemble::weights;
 use inputs::{deadlines, local_start, Inputs};
 use left_alone::LeftAlone;
@@ -48,7 +48,7 @@ pub const MIN_PASS_DEPTH_CM: f64 = 0.1;
 pub const NO_DEPTH_CONFIDENCE: f64 = 0.7;
 
 /// What the person shovelling needs, and what they did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Preferences {
     /// Every day, the snow should be cleared by this local time (say, 07:30 to drive off).
     /// A hook for later; the API leaves it unset.
@@ -56,6 +56,9 @@ pub struct Preferences {
     /// The user shovelled at this time, at or before `now`: a pass at the hour it falls in
     /// clears the pack, and only what falls or changes after it counts.
     pub shoveled_at: Option<DateTime<Utc>>,
+    /// The driveway the effort is for: its work grows with the area, the setup of a pass does
+    /// not, so the plan may change with it.
+    pub driveway: Driveway,
 }
 
 /// Why a forecast cannot back a verdict.
@@ -126,6 +129,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
         &weather[..window],
         &weather[window..],
         &deadlines(&times[..=window], prefs.clear_by),
+        prefs.driveway,
     );
 
     // What the snow does if nobody shovels, and the most of it in the window.
@@ -151,7 +155,7 @@ pub fn assess_with(forecast: &Forecast, now: DateTime<Utc>, prefs: &Preferences)
                 snow_depth_cm: pack.depth_cm(),
                 swe_kg_m2: pack.swe_kg_m2(),
                 condition: pack.condition(),
-                shovel_effort: clear_effort(&pack),
+                shovel_effort: clear_effort(&pack, prefs.driveway),
             }
         })
         .collect();

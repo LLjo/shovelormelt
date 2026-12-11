@@ -24,7 +24,7 @@ mod snowfall;
 
 use crate::snowpack::{HourWeather, Pack};
 
-use super::effort::without_snowfall;
+use super::effort::{without_snowfall, Driveway};
 use super::ensemble::{perturb, weights, MEMBERS};
 use segments::Tables;
 pub use snowfall::{snowing, spells, StillFalling};
@@ -157,9 +157,10 @@ pub fn search(
     weather: &[HourWeather],
     tail: &[HourWeather],
     deadlines: &[bool],
+    driveway: Driveway,
 ) -> Outcome {
     let snowing = snowing(weather, tail);
-    let (mean, member_best) = ensemble(init, weather, tail, deadlines, &snowing);
+    let (mean, member_best) = ensemble(init, weather, tail, deadlines, &snowing, driveway);
     let (plan, cost) = mean.choose(&snowing);
     let best = mean.score(plan, cost);
     let agreement = member_best
@@ -187,6 +188,7 @@ fn ensemble(
     tail: &[HourWeather],
     deadlines: &[bool],
     snowing: &[StillFalling],
+    driveway: Driveway,
 ) -> (Tables, Vec<Plan>) {
     let n = weather.len() + 1;
     assert_eq!(deadlines.len(), n, "one deadline flag per state");
@@ -200,7 +202,7 @@ fn ensemble(
         perturbed.extend(weather.iter().map(|w| perturb(w, m)));
         perturbed_tail.clear();
         perturbed_tail.extend(tail.iter().map(|w| without_snowfall(&perturb(w, m))));
-        tables.simulate(init, &perturbed, &perturbed_tail, deadlines);
+        tables.simulate(init, &perturbed, &perturbed_tail, deadlines, driveway);
         if i == 0 {
             mean.init_ok.clone_from(&tables.init_ok);
             mean.leaves_no_pass = tables.leaves_no_pass;
@@ -221,8 +223,16 @@ pub fn costs(
     tail: &[HourWeather],
     deadlines: &[bool],
     plans: &[Plan],
+    driveway: Driveway,
 ) -> Vec<f64> {
-    let (mean, _) = ensemble(init, weather, tail, deadlines, &snowing(weather, tail));
+    let (mean, _) = ensemble(
+        init,
+        weather,
+        tail,
+        deadlines,
+        &snowing(weather, tail),
+        driveway,
+    );
     plans.iter().map(|p| mean.cost(p)).collect()
 }
 

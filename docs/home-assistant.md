@@ -41,7 +41,7 @@ The attributes are:
 
 | Attribute | Example | Meaning |
 | --- | --- | --- |
-| `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder", "snow_stops": true}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for a 50 m² driveway. `snow_stops`: the snow stops at that time. |
+| `plan` | `[{"at": "2026-12-11T15:00:00+01:00", "expected_effort": 41.11, "depth_cm": 17.31, "condition": "powder", "snow_stops": true}]` | When to shovel, in order. Empty when there is no need. `expected_effort` is roughly minutes for your driveway (50 m² unless you pass `area_m2`). `snow_stops`: the snow stops at that time. |
 | `snow_condition_now` | `slush` | `powder`, `wet`, `slush`, `crust` or `ice`. `null` with no snow on the ground. |
 | `melt_by` | `2026-12-11T13:00:00+01:00` | For `skip_it_melts`: from this hour on, too little is left to clear. It can be more than 48 hours ahead. `null` otherwise. |
 | `confidence` | `0.77` | 0 to 1: how likely the same plan wins when the forecast is a little off. |
@@ -57,6 +57,10 @@ To use the location set in Home Assistant instead of fixed coordinates, replace 
 ```
 
 If the API cannot reach the weather service, it answers with an HTTP error, and the sensor becomes `unavailable` until the next poll succeeds.
+
+## Tell it the size of your driveway
+
+The effort is for a 50 m² driveway. Pass `area_m2` (5 to 2000, whole square metres) for yours: `…/v1/verdict?lat=59.33&lon=18.07&area_m2=80`. The setup of a pass stays the same and the shovelling grows with the area, so a bigger driveway takes more minutes, and the plan can change too: it may be better to shovel in more, smaller passes. Both the verdict and `/v1/forecast` take it. A value outside the range makes the API answer 400, and the sensor `unavailable`. With the time from the next section, add it to the same URL: `&area_m2=80`.
 
 ## Tell it you shovelled
 

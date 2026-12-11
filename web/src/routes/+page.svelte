@@ -11,6 +11,7 @@
 		type Load,
 		type Verdict
 	} from '#lib/api.ts';
+	import { AREA_DEFAULT, clampArea, loadArea, saveArea } from '#lib/area.ts';
 	import LocationPicker from '#lib/components/LocationPicker.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import VerdictCard from '#lib/components/VerdictCard.svelte';
@@ -28,7 +29,9 @@
 	let retryAt = $state<number | null>(null);
 	let now = $state(Date.now());
 	let mounted = $state(false);
-	let detailsOpen = $state(false);
+	let moreOpen = $state(false);
+	/** The driveway in m², one size for every place. */
+	let area = $state(AREA_DEFAULT);
 
 	let controller: AbortController | null = null;
 	let ticker: ReturnType<typeof setInterval> | null = null;
@@ -94,7 +97,7 @@
 
 	function fetchVerdict(p: Place, c: AbortController) {
 		verdict = { status: 'loading' };
-		const opts = { signal: c.signal, shoveledAt: shoveledIso() };
+		const opts = { signal: c.signal, shoveledAt: shoveledIso(), areaM2: area };
 		void getVerdict(p.latitude, p.longitude, opts).then((res) => {
 			if (c !== controller) return;
 			verdict = settle(res) ?? verdict;
@@ -103,7 +106,7 @@
 
 	function fetchForecast(p: Place, c: AbortController) {
 		forecast = { status: 'loading' };
-		const opts = { signal: c.signal, shoveledAt: shoveledIso() };
+		const opts = { signal: c.signal, shoveledAt: shoveledIso(), areaM2: area };
 		void getForecast(p.latitude, p.longitude, opts).then((res) => {
 			if (c !== controller) return;
 			forecast = settle(res) ?? forecast;
@@ -135,6 +138,16 @@
 		fetchForecast(p, c);
 	}
 
+	function setArea(m2: number) {
+		// The API takes whole m² from 5 to 2000; anything else would be a 400.
+		const next = clampArea(m2);
+		if (next === area) return;
+		area = next;
+		const s = storage();
+		if (s) saveArea(s, next);
+		if (place) refresh(place);
+	}
+
 	function markShoveled(utcMs: number) {
 		if (!place) return;
 		const s = storage();
@@ -162,6 +175,7 @@
 	onMount(() => {
 		mounted = true;
 		const s = storage();
+		if (s) area = loadArea(s);
 		const saved = s ? loadPlace(s) : null;
 		if (saved) load(saved);
 		return () => {
@@ -172,13 +186,13 @@
 </script>
 
 {#snippet verdictSkeleton()}
-	<!-- Sized like VerdictCard (answer, why, timeline, Details) so nothing jumps when it lands. -->
-	<div class="flex flex-col gap-6" aria-hidden="true">
+	<!-- Sized like VerdictCard (answer, chart, More) so nothing jumps when it lands. -->
+	<div class="flex flex-col gap-4" aria-hidden="true">
 		<div class="space-y-2">
 			<div class="skeleton h-10 w-3/4 sm:h-12"></div>
 			<div class="skeleton h-12 w-full"></div>
 		</div>
-		<div class="skeleton h-64 w-full lg:h-36"></div>
+		<div class="skeleton h-80 w-full"></div>
 		<div class="skeleton h-14 w-full"></div>
 	</div>
 {/snippet}
@@ -220,11 +234,13 @@
 						verdict={verdict.data}
 						{forecast}
 						{offsetMinutes}
+						{area}
 						{retryIn}
+						onarea={setArea}
 						onretry={retry}
 						onshoveled={markShoveled}
 						onundo={undoShoveled}
-						bind:detailsOpen
+						bind:moreOpen
 					/>
 				{:else if verdict.status === 'error' && failure}
 					<div

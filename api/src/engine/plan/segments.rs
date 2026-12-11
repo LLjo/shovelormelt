@@ -4,8 +4,8 @@
 use crate::snowpack::{HourWeather, Pack};
 
 use super::super::effort::{
-    any_snow_or_slush, left_over, need, nuisance, pass_effort, something_to_clear, LeftOver,
-    DEADLINE_PENALTY_MIN, PASS_OVERHEAD_MIN,
+    any_snow_or_slush, left_over, need, nuisance, pass_effort, something_to_clear, Driveway,
+    LeftOver, DEADLINE_PENALTY_MIN, PASS_OVERHEAD_MIN,
 };
 use super::{
     Plan, Scored, StillFalling, FEWER_WITHIN, LATER_WITHIN, LEAVE_WITHIN, MAX_PASSES,
@@ -64,6 +64,7 @@ impl Tables {
         weather: &[HourWeather],
         tail: &[HourWeather],
         deadlines: &[bool],
+        driveway: Driveway,
     ) {
         let n = self.n;
         let mut init_row = Row {
@@ -75,7 +76,8 @@ impl Tables {
             weather,
             tail,
             deadlines,
-            bare: left_over(&Pack::EMPTY, tail),
+            driveway,
+            bare: left_over(&Pack::EMPTY, tail, driveway),
         };
         let (left, needs);
         (self.init_stay, left, needs) = init_row.fill(*init, 0, true, &run);
@@ -275,6 +277,7 @@ struct Run<'a> {
     weather: &'a [HourWeather],
     tail: &'a [HourWeather],
     deadlines: &'a [bool],
+    driveway: Driveway,
     /// What bare ground at the end of the window costs: the same for every row that ends so.
     bare: LeftOver,
 }
@@ -306,7 +309,7 @@ impl Row<'_> {
                 lying += nuisance(&pack);
             }
             if e > s || own_start {
-                let effort = pass_effort(&pack);
+                let effort = pass_effort(&pack, run.driveway);
                 self.pass[e] = lying + effort;
                 self.effort[e] = effort;
                 self.ok[e] = any_snow_or_slush(&pack);
@@ -321,7 +324,7 @@ impl Row<'_> {
         let left = if pack.is_empty() {
             run.bare
         } else {
-            left_over(&pack, run.tail)
+            left_over(&pack, run.tail, run.driveway)
         };
         (lying + left.cost, left, needs)
     }
