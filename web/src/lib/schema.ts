@@ -3,6 +3,7 @@
 
 export const VERDICT_KINDS = [
 	'no_snow',
+	'no_need',
 	'skip_it_melts',
 	'shovel_now',
 	'shovel_later',
@@ -44,6 +45,18 @@ export interface Alternative {
 	expected_effort: number;
 }
 
+/**
+ * A spell of snow in the forecast as is, flurries left out. `until` is null when it is still
+ * snowing when the forecast ends. `depth_cm` is the snow on the ground then, if the plan is
+ * followed.
+ */
+export interface Snowfall {
+	from: string;
+	until: string | null;
+	snowfall_cm: number;
+	depth_cm: number;
+}
+
 export interface Verdict {
 	latitude: number;
 	longitude: number;
@@ -53,6 +66,8 @@ export interface Verdict {
 	snow_condition_now: SnowCondition | null;
 	alternatives: Alternative[];
 	melt_by: string | null;
+	/** The snow that starts falling in the next 48 h, spell by spell. */
+	snowfall: Snowfall[];
 	confidence: number;
 	current_snow_cm: number;
 	new_snow_next_24h_cm: number;
@@ -90,6 +105,7 @@ export const VERDICT_KEYS = [
 	'snow_condition_now',
 	'alternatives',
 	'melt_by',
+	'snowfall',
 	'confidence',
 	'current_snow_cm',
 	'new_snow_next_24h_cm',
@@ -116,6 +132,13 @@ export const PLANNED_PASS_KEYS = [
 	'condition',
 	'snow_stops'
 ] as const satisfies readonly (keyof PlannedPass)[];
+
+export const SNOWFALL_KEYS = [
+	'from',
+	'until',
+	'snowfall_cm',
+	'depth_cm'
+] as const satisfies readonly (keyof Snowfall)[];
 
 export const ALTERNATIVE_KEYS = [
 	'plan',
@@ -169,6 +192,16 @@ export function isAlternative(x: unknown): x is Alternative {
 	return isRecord(x) && isPlan(x.plan) && isFiniteNumber(x.expected_effort);
 }
 
+export function isSnowfall(x: unknown): x is Snowfall {
+	return (
+		isRecord(x) &&
+		typeof x.from === 'string' &&
+		(x.until === null || typeof x.until === 'string') &&
+		isFiniteNumber(x.snowfall_cm) &&
+		isFiniteNumber(x.depth_cm)
+	);
+}
+
 export function isVerdict(x: unknown): x is Verdict {
 	return (
 		isRecord(x) &&
@@ -181,6 +214,8 @@ export function isVerdict(x: unknown): x is Verdict {
 		Array.isArray(x.alternatives) &&
 		x.alternatives.every(isAlternative) &&
 		(x.melt_by === null || typeof x.melt_by === 'string') &&
+		Array.isArray(x.snowfall) &&
+		x.snowfall.every(isSnowfall) &&
 		isFiniteNumber(x.confidence) &&
 		isFiniteNumber(x.current_snow_cm) &&
 		isFiniteNumber(x.new_snow_next_24h_cm) &&

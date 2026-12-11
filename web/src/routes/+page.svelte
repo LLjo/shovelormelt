@@ -11,7 +11,6 @@
 		type Load,
 		type Verdict
 	} from '#lib/api.ts';
-	import DepthChart from '#lib/components/DepthChart.svelte';
 	import LocationPicker from '#lib/components/LocationPicker.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import VerdictCard from '#lib/components/VerdictCard.svelte';
@@ -29,6 +28,7 @@
 	let retryAt = $state<number | null>(null);
 	let now = $state(Date.now());
 	let mounted = $state(false);
+	let detailsOpen = $state(false);
 
 	let controller: AbortController | null = null;
 	let ticker: ReturnType<typeof setInterval> | null = null;
@@ -172,11 +172,14 @@
 </script>
 
 {#snippet verdictSkeleton()}
-	<!-- Sized like VerdictCard (card, stats, small print) so the chart doesn't jump when it lands. -->
-	<div class="space-y-2" aria-hidden="true">
-		<div class="skeleton h-72 w-full sm:h-48"></div>
-		<div class="skeleton h-62 w-full sm:h-21"></div>
-		<div class="h-4"></div>
+	<!-- Sized like VerdictCard (answer, why, timeline, Details) so nothing jumps when it lands. -->
+	<div class="flex flex-col gap-6" aria-hidden="true">
+		<div class="space-y-2">
+			<div class="skeleton h-10 w-3/4 sm:h-12"></div>
+			<div class="skeleton h-12 w-full"></div>
+		</div>
+		<div class="skeleton h-64 w-full lg:h-36"></div>
+		<div class="skeleton h-14 w-full"></div>
 	</div>
 {/snippet}
 
@@ -185,7 +188,7 @@
 </svelte:head>
 
 <div class="min-h-screen bg-base-200">
-	<div class="mx-auto flex min-h-screen max-w-2xl flex-col gap-4 px-4 py-6">
+	<div class="mx-auto flex min-h-screen max-w-2xl flex-col gap-4 px-4 py-6 lg:max-w-5xl">
 		<header>
 			<div class="flex items-center justify-between gap-2">
 				<h1 class="text-2xl font-bold">Shovel or Melt</h1>
@@ -204,7 +207,6 @@
 				<div class="hidden flex-col gap-4 [[data-place]_&]:flex" aria-hidden="true">
 					<div class="skeleton h-14 w-full"></div>
 					{@render verdictSkeleton()}
-					<div class="skeleton h-66 w-full sm:h-86"></div>
 				</div>
 			{/if}
 
@@ -216,9 +218,13 @@
 				{:else if verdict.status === 'ready'}
 					<VerdictCard
 						verdict={verdict.data}
+						{forecast}
 						{offsetMinutes}
+						{retryIn}
+						onretry={retry}
 						onshoveled={markShoveled}
 						onundo={undoShoveled}
+						bind:detailsOpen
 					/>
 				{:else if verdict.status === 'error' && failure}
 					<div
@@ -239,19 +245,6 @@
 							{retryIn > 0 ? `Try again in ${formatWait(retryIn)}` : 'Try again'}
 						</button>
 					</div>
-				{/if}
-
-				{#if verdict.status === 'loading' || verdict.status === 'ready'}
-					<DepthChart
-						{forecast}
-						meltBy={verdict.status === 'ready' ? verdict.data.melt_by : null}
-						nowCm={verdict.status === 'ready' ? verdict.data.current_snow_cm : null}
-						nowCondition={verdict.status === 'ready' ? verdict.data.snow_condition_now : null}
-						plan={verdict.status === 'ready' ? verdict.data.plan : []}
-						shoveledAt={verdict.status === 'ready' ? verdict.data.shoveled_at : null}
-						{retryIn}
-						onretry={retry}
-					/>
 				{/if}
 			</div>
 		</main>

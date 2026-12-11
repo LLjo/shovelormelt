@@ -179,7 +179,8 @@ pub fn violations(v: &Verdict, now: DateTime<Utc>) -> Vec<String> {
         let ok = n.ends_with(".snow_condition_now")
             || n.ends_with(".melt_by")
             || n.ends_with(".condition")
-            || n.ends_with(".shoveled_at");
+            || n.ends_with(".shoveled_at")
+            || n.ends_with(".until");
         if !ok {
             bad.push(format!("null (NaN?) at {n}"));
         }
@@ -229,7 +230,13 @@ pub fn violations(v: &Verdict, now: DateTime<Utc>) -> Vec<String> {
             bad.push(format!("alt effort {}", a.expected_effort));
         }
     }
-    if v.plan.is_empty() != matches!(v.verdict, VerdictKind::NoSnow | VerdictKind::SkipItMelts) {
+    // `no_need` (#12): leave it, too little to bother.
+    if v.plan.is_empty()
+        != matches!(
+            v.verdict,
+            VerdictKind::NoSnow | VerdictKind::NoNeed | VerdictKind::SkipItMelts
+        )
+    {
         bad.push(format!("label {:?} vs {} passes", v.verdict, v.plan.len()));
     }
     if v.melt_by.is_some() != (v.verdict == VerdictKind::SkipItMelts) {

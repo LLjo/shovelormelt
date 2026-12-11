@@ -30,7 +30,7 @@ curl 'localhost:8787/v1/verdict?lat=999&lon=0'            # 400 invalid_coordina
 
 Free, no key, CORS `*`. Described in [`api/openapi.json`](api/openapi.json) and browsable at `/docs`.
 
-- `GET /v1/verdict?lat=&lon=`: `no_snow`, `skip_it_melts`, `shovel_now`, `shovel_later` or `shovel_twice`, plus the `plan` (when to shovel, how deep, what the snow is like, roughly how many minutes), `snow_condition_now`, two `alternatives`, `melt_by`, `confidence` and a `reason`.
+- `GET /v1/verdict?lat=&lon=`: `no_snow`, `no_need`, `skip_it_melts`, `shovel_now`, `shovel_later` or `shovel_twice`, plus the `plan` (when to shovel, how deep, what the snow is like, roughly how many minutes), `snow_condition_now`, two `alternatives`, `melt_by`, `confidence` and a `reason`.
 - `GET /v1/forecast?lat=&lon=`: the hourly projection behind the plan, if nobody shovels: depth, weight (SWE), condition and the effort to clear it at that hour.
 - `GET /health`, `GET /openapi.json`, `GET /docs`.
 
@@ -65,7 +65,7 @@ cd api && npx wrangler dev                          # API on http://localhost:87
 cd web && PUBLIC_API_BASE=http://localhost:8787 npm run dev
 ```
 
-Without cargo, `npm run mock-api` serves the API from a dependency-free mock on port 8787 (`PORT` to change it). Its answers are the real engine's for the fixture forecasts in `api/src/engine/scenarios.rs` (`web/scripts/mock-scenarios.json`), moved to today with "now" at 18:00 local. `MOCK_SCENARIO` picks the answer: `snow_until_afternoon` (default), `wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `heavy_snowfall`, `steady_freeze`, `no_snow`, or a verdict (`skip_it_melts`, `shovel_now`, `shovel_later`, `shovel_twice`). Errors: `rate_limited` (429), `upstream_invalid` (502), `forecast_stale` (503), `daily_capacity` (503 until 00:00 UTC, the busy-today state), `forecast_error` (verdict OK, forecast 502) or `slow` (3 s delay). After changing the engine, regenerate the answers with `cd api && cargo test -- --ignored write_web_mock`.
+Without cargo, `npm run mock-api` serves the API from a dependency-free mock on port 8787 (`PORT` to change it). Its answers are the real engine's for the fixture forecasts in `api/src/engine/scenarios.rs` (`web/scripts/mock-scenarios.json`), moved to today with "now" at 18:00 local. `MOCK_SCENARIO` picks the answer: `snow_until_afternoon` (default), `wet_then_freeze`, `powder_then_mild`, `melts`, `slush_then_snow`, `heavy_snowfall`, `light_powder`, `steady_freeze`, `no_snow`, or a verdict (`no_need`, `skip_it_melts`, `shovel_now`, `shovel_later`, `shovel_twice`). Errors: `rate_limited` (429), `upstream_invalid` (502), `forecast_stale` (503), `daily_capacity` (503 until 00:00 UTC, the busy-today state), `forecast_error` (verdict OK, forecast 502) or `slow` (3 s delay). `GET /mock?scenario=melts` on the mock switches the scenario without a restart. After changing the engine, regenerate the answers with `cd api && cargo test -- --ignored write_web_mock`.
 
 ```sh
 cd web && MOCK_SCENARIO=wet_then_freeze npm run mock-api

@@ -12,6 +12,7 @@ import {
 	PLANNED_PASS_KEYS,
 	PROJECTED_HOUR_KEYS,
 	SNOW_CONDITIONS,
+	SNOWFALL_KEYS,
 	VERDICT_KEYS,
 	VERDICT_KINDS,
 	type ApiFailure
@@ -76,6 +77,12 @@ describe('openapi sync', () => {
 		);
 	});
 
+	it('Snowfall keys match the schema', () => {
+		expect([...SNOWFALL_KEYS].sort()).toEqual(
+			[...(schema('Snowfall').required as string[])].sort()
+		);
+	});
+
 	it('Forecast keys match the schema', () => {
 		expect([...FORECAST_KEYS].sort()).toEqual(
 			[...(schema('Forecast').required as string[])].sort()
@@ -96,6 +103,13 @@ describe('guards', () => {
 			true
 		);
 		expect(isVerdict({ ...(VERDICT_EXAMPLE as object), snow_condition_now: 'ice' })).toBe(true);
+		expect(isVerdict({ ...(VERDICT_EXAMPLE as object), snowfall: [] })).toBe(true);
+		expect(
+			isVerdict({
+				...(VERDICT_EXAMPLE as object),
+				snowfall: [{ from: '2026-12-10T18:00:00+01:00', until: null, snowfall_cm: 9, depth_cm: 12 }]
+			})
+		).toBe(true);
 		expect(
 			isVerdict({
 				...(VERDICT_EXAMPLE as object),
@@ -129,6 +143,16 @@ describe('guards', () => {
 		['an unknown snow condition', (v: Record<string, unknown>) => (v.snow_condition_now = 'x')],
 		['no shoveled_at echo', (v: Record<string, unknown>) => delete v.shoveled_at],
 		['a numeric shoveled_at', (v: Record<string, unknown>) => (v.shoveled_at = 1765000000)],
+		['no snowfall', (v: Record<string, unknown>) => delete v.snowfall],
+		[
+			'a spell without a depth',
+			(v: Record<string, unknown>) => (v.snowfall = [{ from: 'x', until: null, snowfall_cm: 1 }])
+		],
+		[
+			'a numeric until',
+			(v: Record<string, unknown>) =>
+				(v.snowfall = [{ from: 'x', until: 5, snowfall_cm: 1, depth_cm: 1 }])
+		],
 		[
 			'an alternative without effort',
 			(v: Record<string, unknown>) => (v.alternatives = [{ plan: [] }])
@@ -186,6 +210,18 @@ describe('getVerdict / getForecast', () => {
 		const res = await getVerdict(59.33459, 18.0686, { fetch: f.fetch, base: BASE });
 		expect(f.calls).toEqual([`${BASE}/v1/verdict?lat=59.33&lon=18.07`]);
 		expect(res).toEqual({ ok: true, data: VERDICT_EXAMPLE });
+	});
+
+	it('reads a verdict from before snowfall as one with no spells', async () => {
+		const older: Record<string, unknown> = { ...(VERDICT_EXAMPLE as object) };
+		delete older.snowfall;
+		const f = fakeFetch(async () => json(200, older));
+		const res = await getVerdict(59.33, 18.07, { fetch: f.fetch, base: BASE });
+		expect(res).toEqual({ ok: true, data: { ...older, snowfall: [] } });
+		// Anything else wrong still is.
+		const bad = fakeFetch(async () => json(200, { ...older, snowfall: 'x' }));
+		const r = await getVerdict(59.33, 18.07, { fetch: bad.fetch, base: BASE });
+		expect(r.ok).toBe(false);
 	});
 
 	it('sends shoveled_at, encoded, only when given', async () => {

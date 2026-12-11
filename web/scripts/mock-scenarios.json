@@ -9,7 +9,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 17.33,
+            "shovel_effort": 10.91,
             "snow_depth_cm": 2.68,
             "snowfall_cm": 1.5,
             "swe_kg_m2": 2.14,
@@ -20,7 +20,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 20.05,
+            "shovel_effort": 17.19,
             "snow_depth_cm": 5.32,
             "snowfall_cm": 1.5,
             "swe_kg_m2": 4.29,
@@ -601,7 +601,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 17.33,
+              "shovel_effort": 10.91,
               "snow_depth_cm": 2.68,
               "snowfall_cm": 1.5,
               "swe_kg_m2": 2.14,
@@ -612,7 +612,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 20.05,
+              "shovel_effort": 17.19,
               "snow_depth_cm": 5.32,
               "snowfall_cm": 1.5,
               "swe_kg_m2": 4.29,
@@ -1188,59 +1188,11 @@
         "verdict": {
           "alternatives": [
             {
-              "expected_effort": 176.97,
-              "plan": [
-                {
-                  "at": "2026-12-11T09:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 36.56,
-                  "expected_effort": 88.49,
-                  "snow_stops": false
-                },
-                {
-                  "at": "2026-12-12T00:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 36.56,
-                  "expected_effort": 88.49,
-                  "snow_stops": true
-                }
-              ]
-            },
-            {
-              "expected_effort": 168.02,
-              "plan": [
-                {
-                  "at": "2026-12-11T00:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 15.43,
-                  "expected_effort": 34.84,
-                  "snow_stops": false
-                },
-                {
-                  "at": "2026-12-11T08:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 20.32,
-                  "expected_effort": 44.4,
-                  "snow_stops": false
-                },
-                {
-                  "at": "2026-12-11T16:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 20.32,
-                  "expected_effort": 44.4,
-                  "snow_stops": false
-                },
-                {
-                  "at": "2026-12-12T00:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 20.32,
-                  "expected_effort": 44.4,
-                  "snow_stops": true
-                }
-              ]
+              "expected_effort": 206.28,
+              "plan": []
             }
           ],
-          "confidence": 0.38,
+          "confidence": 0.81,
           "current_snow_cm": 0.0,
           "generated_at": "2026-12-10T17:00:00Z",
           "latitude": 59.33,
@@ -1251,87 +1203,47 @@
             {
               "at": "2026-12-11T04:00:00+01:00",
               "condition": "powder",
-              "depth_cm": 25.09,
-              "expected_effort": 55.34,
+              "depth_cm": 25.2,
+              "expected_effort": 55.05,
               "snow_stops": false
             },
             {
               "at": "2026-12-11T14:00:00+01:00",
               "condition": "powder",
-              "depth_cm": 25.09,
-              "expected_effort": 55.34,
+              "depth_cm": 25.2,
+              "expected_effort": 55.05,
               "snow_stops": false
             },
             {
               "at": "2026-12-12T00:00:00+01:00",
               "condition": "powder",
-              "depth_cm": 25.09,
-              "expected_effort": 55.34,
+              "depth_cm": 25.2,
+              "expected_effort": 55.05,
               "snow_stops": true
             }
           ],
           "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 25.29,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 45.0,
+              "until": "2026-12-12T00:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_twice"
         }
       },
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 176.97,
-            "plan": [
-              {
-                "at": "2026-12-11T09:00:00+01:00",
-                "condition": "powder",
-                "depth_cm": 36.56,
-                "expected_effort": 88.49,
-                "snow_stops": false
-              },
-              {
-                "at": "2026-12-12T00:00:00+01:00",
-                "condition": "powder",
-                "depth_cm": 36.56,
-                "expected_effort": 88.49,
-                "snow_stops": true
-              }
-            ]
-          },
-          {
-            "expected_effort": 168.02,
-            "plan": [
-              {
-                "at": "2026-12-11T00:00:00+01:00",
-                "condition": "powder",
-                "depth_cm": 15.43,
-                "expected_effort": 34.84,
-                "snow_stops": false
-              },
-              {
-                "at": "2026-12-11T08:00:00+01:00",
-                "condition": "powder",
-                "depth_cm": 20.32,
-                "expected_effort": 44.4,
-                "snow_stops": false
-              },
-              {
-                "at": "2026-12-11T16:00:00+01:00",
-                "condition": "powder",
-                "depth_cm": 20.32,
-                "expected_effort": 44.4,
-                "snow_stops": false
-              },
-              {
-                "at": "2026-12-12T00:00:00+01:00",
-                "condition": "powder",
-                "depth_cm": 20.32,
-                "expected_effort": 44.4,
-                "snow_stops": true
-              }
-            ]
+            "expected_effort": 206.28,
+            "plan": []
           }
         ],
-        "confidence": 0.38,
+        "confidence": 0.81,
         "current_snow_cm": 0.0,
         "generated_at": "2026-12-10T17:00:00Z",
         "latitude": 59.33,
@@ -1342,29 +1254,1269 @@
           {
             "at": "2026-12-11T04:00:00+01:00",
             "condition": "powder",
-            "depth_cm": 25.09,
-            "expected_effort": 55.34,
+            "depth_cm": 25.2,
+            "expected_effort": 55.05,
             "snow_stops": false
           },
           {
             "at": "2026-12-11T14:00:00+01:00",
             "condition": "powder",
-            "depth_cm": 25.09,
-            "expected_effort": 55.34,
+            "depth_cm": 25.2,
+            "expected_effort": 55.05,
             "snow_stops": false
           },
           {
             "at": "2026-12-12T00:00:00+01:00",
             "condition": "powder",
-            "depth_cm": 25.09,
-            "expected_effort": 55.34,
+            "depth_cm": 25.2,
+            "expected_effort": 55.05,
             "snow_stops": true
           }
         ],
         "reason": "Shovel 3 times: tomorrow at 04:00, at 14:00, and Sat after 00:00, when the snow stops. Shovelling only twice takes about as long, but lets up to 37 cm pile up in between.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 25.29,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 45.0,
+            "until": "2026-12-12T00:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_twice"
+      }
+    },
+    "light_powder": {
+      "forecast": {
+        "generated_at": "2026-12-10T17:00:00Z",
+        "hourly_projection": [
+          {
+            "condition": null,
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.0,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 0.0,
+            "temperature_c": -2.0,
+            "time": "2026-12-10T19:00:00+01:00"
+          },
+          {
+            "condition": null,
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.0,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 0.0,
+            "temperature_c": -2.0,
+            "time": "2026-12-10T20:00:00+01:00"
+          },
+          {
+            "condition": null,
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.0,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 0.0,
+            "temperature_c": -2.0,
+            "time": "2026-12-10T21:00:00+01:00"
+          },
+          {
+            "condition": null,
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.0,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 0.0,
+            "temperature_c": -2.0,
+            "time": "2026-12-10T22:00:00+01:00"
+          },
+          {
+            "condition": null,
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.0,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 0.0,
+            "temperature_c": -2.0,
+            "time": "2026-12-10T23:00:00+01:00"
+          },
+          {
+            "condition": null,
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.0,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 0.0,
+            "temperature_c": -2.0,
+            "time": "2026-12-11T00:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.18,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 0.2,
+            "temperature_c": -0.5,
+            "time": "2026-12-11T01:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.37,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 0.41,
+            "temperature_c": -0.6153846153846154,
+            "time": "2026-12-11T02:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.56,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 0.61,
+            "temperature_c": -0.7307692307692308,
+            "time": "2026-12-11T03:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 0.0,
+            "snow_depth_cm": 0.74,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 0.82,
+            "temperature_c": -0.8461538461538461,
+            "time": "2026-12-11T04:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 7.75,
+            "snow_depth_cm": 0.93,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 1.02,
+            "temperature_c": -0.9615384615384616,
+            "time": "2026-12-11T05:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 8.31,
+            "snow_depth_cm": 1.12,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 1.22,
+            "temperature_c": -1.0769230769230769,
+            "time": "2026-12-11T06:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 8.87,
+            "snow_depth_cm": 1.32,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 1.43,
+            "temperature_c": -1.1923076923076923,
+            "time": "2026-12-11T07:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 9.44,
+            "snow_depth_cm": 1.51,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 1.63,
+            "temperature_c": -1.3076923076923077,
+            "time": "2026-12-11T08:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 10.0,
+            "snow_depth_cm": 1.7,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 1.84,
+            "temperature_c": -1.4230769230769231,
+            "time": "2026-12-11T09:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 10.57,
+            "snow_depth_cm": 1.9,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 2.04,
+            "temperature_c": -1.5384615384615383,
+            "time": "2026-12-11T10:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 11.14,
+            "snow_depth_cm": 2.09,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 2.24,
+            "temperature_c": -1.6538461538461535,
+            "time": "2026-12-11T11:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 11.72,
+            "snow_depth_cm": 2.29,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 2.45,
+            "temperature_c": -1.7692307692307692,
+            "time": "2026-12-11T12:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.29,
+            "snow_depth_cm": 2.49,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 2.65,
+            "temperature_c": -1.8846153846153848,
+            "time": "2026-12-11T13:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.87,
+            "snow_depth_cm": 2.69,
+            "snowfall_cm": 0.14285714285714285,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -2.0,
+            "time": "2026-12-11T14:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.87,
+            "snow_depth_cm": 2.66,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T15:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.87,
+            "snow_depth_cm": 2.64,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T16:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.87,
+            "snow_depth_cm": 2.61,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T17:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.87,
+            "snow_depth_cm": 2.59,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T18:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.86,
+            "snow_depth_cm": 2.57,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T19:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.86,
+            "snow_depth_cm": 2.55,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T20:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.86,
+            "snow_depth_cm": 2.53,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T21:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.86,
+            "snow_depth_cm": 2.51,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T22:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.86,
+            "snow_depth_cm": 2.49,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-11T23:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.85,
+            "snow_depth_cm": 2.47,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T00:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.85,
+            "snow_depth_cm": 2.45,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T01:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.85,
+            "snow_depth_cm": 2.43,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T02:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.85,
+            "snow_depth_cm": 2.41,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T03:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.85,
+            "snow_depth_cm": 2.39,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T04:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.85,
+            "snow_depth_cm": 2.37,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T05:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.84,
+            "snow_depth_cm": 2.36,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T06:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.84,
+            "snow_depth_cm": 2.34,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T07:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.84,
+            "snow_depth_cm": 2.32,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T08:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.84,
+            "snow_depth_cm": 2.31,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T09:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.84,
+            "snow_depth_cm": 2.29,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T10:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.84,
+            "snow_depth_cm": 2.27,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T11:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.26,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T12:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.24,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T13:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.23,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T14:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.21,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T15:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.2,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T16:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.18,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T17:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.83,
+            "snow_depth_cm": 2.17,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T18:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.82,
+            "snow_depth_cm": 2.16,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T19:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.82,
+            "snow_depth_cm": 2.14,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T20:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.82,
+            "snow_depth_cm": 2.13,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T21:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.82,
+            "snow_depth_cm": 2.12,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T22:00:00+01:00"
+          },
+          {
+            "condition": "powder",
+            "melt_cm": 0.0,
+            "rain_mm": 0.0,
+            "shovel_effort": 12.82,
+            "snow_depth_cm": 2.1,
+            "snowfall_cm": 0.0,
+            "swe_kg_m2": 2.86,
+            "temperature_c": -3.0,
+            "time": "2026-12-12T23:00:00+01:00"
+          }
+        ],
+        "latitude": 59.33,
+        "longitude": 18.07,
+        "shoveled_at": null
+      },
+      "shoveled": {
+        "forecast": {
+          "generated_at": "2026-12-10T17:00:00Z",
+          "hourly_projection": [
+            {
+              "condition": null,
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.0,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 0.0,
+              "temperature_c": -2.0,
+              "time": "2026-12-10T19:00:00+01:00"
+            },
+            {
+              "condition": null,
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.0,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 0.0,
+              "temperature_c": -2.0,
+              "time": "2026-12-10T20:00:00+01:00"
+            },
+            {
+              "condition": null,
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.0,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 0.0,
+              "temperature_c": -2.0,
+              "time": "2026-12-10T21:00:00+01:00"
+            },
+            {
+              "condition": null,
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.0,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 0.0,
+              "temperature_c": -2.0,
+              "time": "2026-12-10T22:00:00+01:00"
+            },
+            {
+              "condition": null,
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.0,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 0.0,
+              "temperature_c": -2.0,
+              "time": "2026-12-10T23:00:00+01:00"
+            },
+            {
+              "condition": null,
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.0,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 0.0,
+              "temperature_c": -2.0,
+              "time": "2026-12-11T00:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.18,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 0.2,
+              "temperature_c": -0.5,
+              "time": "2026-12-11T01:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.37,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 0.41,
+              "temperature_c": -0.6153846153846154,
+              "time": "2026-12-11T02:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.56,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 0.61,
+              "temperature_c": -0.7307692307692308,
+              "time": "2026-12-11T03:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 0.0,
+              "snow_depth_cm": 0.74,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 0.82,
+              "temperature_c": -0.8461538461538461,
+              "time": "2026-12-11T04:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 7.75,
+              "snow_depth_cm": 0.93,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 1.02,
+              "temperature_c": -0.9615384615384616,
+              "time": "2026-12-11T05:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 8.31,
+              "snow_depth_cm": 1.12,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 1.22,
+              "temperature_c": -1.0769230769230769,
+              "time": "2026-12-11T06:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 8.87,
+              "snow_depth_cm": 1.32,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 1.43,
+              "temperature_c": -1.1923076923076923,
+              "time": "2026-12-11T07:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 9.44,
+              "snow_depth_cm": 1.51,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 1.63,
+              "temperature_c": -1.3076923076923077,
+              "time": "2026-12-11T08:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 10.0,
+              "snow_depth_cm": 1.7,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 1.84,
+              "temperature_c": -1.4230769230769231,
+              "time": "2026-12-11T09:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 10.57,
+              "snow_depth_cm": 1.9,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 2.04,
+              "temperature_c": -1.5384615384615383,
+              "time": "2026-12-11T10:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 11.14,
+              "snow_depth_cm": 2.09,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 2.24,
+              "temperature_c": -1.6538461538461535,
+              "time": "2026-12-11T11:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 11.72,
+              "snow_depth_cm": 2.29,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 2.45,
+              "temperature_c": -1.7692307692307692,
+              "time": "2026-12-11T12:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.29,
+              "snow_depth_cm": 2.49,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 2.65,
+              "temperature_c": -1.8846153846153848,
+              "time": "2026-12-11T13:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.87,
+              "snow_depth_cm": 2.69,
+              "snowfall_cm": 0.14285714285714285,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -2.0,
+              "time": "2026-12-11T14:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.87,
+              "snow_depth_cm": 2.66,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T15:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.87,
+              "snow_depth_cm": 2.64,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T16:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.87,
+              "snow_depth_cm": 2.61,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T17:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.87,
+              "snow_depth_cm": 2.59,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T18:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.86,
+              "snow_depth_cm": 2.57,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T19:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.86,
+              "snow_depth_cm": 2.55,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T20:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.86,
+              "snow_depth_cm": 2.53,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T21:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.86,
+              "snow_depth_cm": 2.51,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T22:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.86,
+              "snow_depth_cm": 2.49,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-11T23:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.85,
+              "snow_depth_cm": 2.47,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T00:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.85,
+              "snow_depth_cm": 2.45,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T01:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.85,
+              "snow_depth_cm": 2.43,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T02:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.85,
+              "snow_depth_cm": 2.41,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T03:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.85,
+              "snow_depth_cm": 2.39,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T04:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.85,
+              "snow_depth_cm": 2.37,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T05:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.84,
+              "snow_depth_cm": 2.36,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T06:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.84,
+              "snow_depth_cm": 2.34,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T07:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.84,
+              "snow_depth_cm": 2.32,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T08:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.84,
+              "snow_depth_cm": 2.31,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T09:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.84,
+              "snow_depth_cm": 2.29,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T10:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.84,
+              "snow_depth_cm": 2.27,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T11:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.26,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T12:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.24,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T13:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.23,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T14:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.21,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T15:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.2,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T16:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.18,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T17:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.83,
+              "snow_depth_cm": 2.17,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T18:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.82,
+              "snow_depth_cm": 2.16,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T19:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.82,
+              "snow_depth_cm": 2.14,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T20:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.82,
+              "snow_depth_cm": 2.13,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T21:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.82,
+              "snow_depth_cm": 2.12,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T22:00:00+01:00"
+            },
+            {
+              "condition": "powder",
+              "melt_cm": 0.0,
+              "rain_mm": 0.0,
+              "shovel_effort": 12.82,
+              "snow_depth_cm": 2.1,
+              "snowfall_cm": 0.0,
+              "swe_kg_m2": 2.86,
+              "temperature_c": -3.0,
+              "time": "2026-12-12T23:00:00+01:00"
+            }
+          ],
+          "latitude": 59.33,
+          "longitude": 18.07,
+          "shoveled_at": "2026-12-10T18:00:00+01:00"
+        },
+        "verdict": {
+          "alternatives": [],
+          "confidence": 0.76,
+          "current_snow_cm": 0.0,
+          "generated_at": "2026-12-10T17:00:00Z",
+          "latitude": 59.33,
+          "longitude": 18.07,
+          "melt_by": null,
+          "new_snow_next_24h_cm": 2.0,
+          "plan": [],
+          "reason": "About 3 cm of light powder — a broom will do, or just leave it.",
+          "shoveled_at": "2026-12-10T18:00:00+01:00",
+          "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 2.69,
+              "from": "2026-12-11T00:00:00+01:00",
+              "snowfall_cm": 2.0,
+              "until": "2026-12-11T14:00:00+01:00"
+            }
+          ],
+          "verdict": "no_need"
+        }
+      },
+      "verdict": {
+        "alternatives": [],
+        "confidence": 0.76,
+        "current_snow_cm": 0.0,
+        "generated_at": "2026-12-10T17:00:00Z",
+        "latitude": 59.33,
+        "longitude": 18.07,
+        "melt_by": null,
+        "new_snow_next_24h_cm": 2.0,
+        "plan": [],
+        "reason": "About 3 cm of light powder — a broom will do, or just leave it.",
+        "shoveled_at": null,
+        "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 2.69,
+            "from": "2026-12-11T00:00:00+01:00",
+            "snowfall_cm": 2.0,
+            "until": "2026-12-11T14:00:00+01:00"
+          }
+        ],
+        "verdict": "no_need"
       }
     },
     "melts": {
@@ -1375,7 +2527,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 16.49,
+            "shovel_effort": 8.88,
             "snow_depth_cm": 1.38,
             "snowfall_cm": 1.0,
             "swe_kg_m2": 1.43,
@@ -1386,7 +2538,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 18.12,
+            "shovel_effort": 12.88,
             "snow_depth_cm": 2.74,
             "snowfall_cm": 1.0,
             "swe_kg_m2": 2.86,
@@ -1397,7 +2549,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 19.87,
+            "shovel_effort": 17.01,
             "snow_depth_cm": 4.09,
             "snowfall_cm": 1.0,
             "swe_kg_m2": 4.29,
@@ -1408,7 +2560,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 21.75,
+            "shovel_effort": 21.27,
             "snow_depth_cm": 5.43,
             "snowfall_cm": 1.0,
             "swe_kg_m2": 5.71,
@@ -1518,7 +2670,7 @@
             "condition": "slush",
             "melt_cm": 0.92,
             "rain_mm": 1.0,
-            "shovel_effort": 32.27,
+            "shovel_effort": 31.28,
             "snow_depth_cm": 4.63,
             "snowfall_cm": 0.0,
             "swe_kg_m2": 8.95,
@@ -1529,7 +2681,7 @@
             "condition": "slush",
             "melt_cm": 0.9,
             "rain_mm": 1.0,
-            "shovel_effort": 30.28,
+            "shovel_effort": 27.53,
             "snow_depth_cm": 3.67,
             "snowfall_cm": 0.0,
             "swe_kg_m2": 7.79,
@@ -1540,7 +2692,7 @@
             "condition": "slush",
             "melt_cm": 0.89,
             "rain_mm": 1.0,
-            "shovel_effort": 28.51,
+            "shovel_effort": 24.0,
             "snow_depth_cm": 2.73,
             "snowfall_cm": 0.0,
             "swe_kg_m2": 6.62,
@@ -1551,7 +2703,7 @@
             "condition": "slush",
             "melt_cm": 0.88,
             "rain_mm": 1.0,
-            "shovel_effort": 27.14,
+            "shovel_effort": 20.88,
             "snow_depth_cm": 1.83,
             "snowfall_cm": 0.0,
             "swe_kg_m2": 5.46,
@@ -1562,7 +2714,7 @@
             "condition": "slush",
             "melt_cm": 0.86,
             "rain_mm": 1.0,
-            "shovel_effort": 26.1,
+            "shovel_effort": 18.08,
             "snow_depth_cm": 0.95,
             "snowfall_cm": 0.0,
             "swe_kg_m2": 4.3,
@@ -1967,7 +3119,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 16.49,
+              "shovel_effort": 8.88,
               "snow_depth_cm": 1.38,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 1.43,
@@ -1978,7 +3130,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 18.12,
+              "shovel_effort": 12.88,
               "snow_depth_cm": 2.74,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 2.86,
@@ -1989,7 +3141,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 19.87,
+              "shovel_effort": 17.01,
               "snow_depth_cm": 4.09,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 4.29,
@@ -2000,7 +3152,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 21.75,
+              "shovel_effort": 21.27,
               "snow_depth_cm": 5.43,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 5.71,
@@ -2110,7 +3262,7 @@
               "condition": "slush",
               "melt_cm": 0.92,
               "rain_mm": 1.0,
-              "shovel_effort": 32.27,
+              "shovel_effort": 31.28,
               "snow_depth_cm": 4.63,
               "snowfall_cm": 0.0,
               "swe_kg_m2": 8.95,
@@ -2121,7 +3273,7 @@
               "condition": "slush",
               "melt_cm": 0.9,
               "rain_mm": 1.0,
-              "shovel_effort": 30.28,
+              "shovel_effort": 27.53,
               "snow_depth_cm": 3.67,
               "snowfall_cm": 0.0,
               "swe_kg_m2": 7.79,
@@ -2132,7 +3284,7 @@
               "condition": "slush",
               "melt_cm": 0.89,
               "rain_mm": 1.0,
-              "shovel_effort": 28.51,
+              "shovel_effort": 24.0,
               "snow_depth_cm": 2.73,
               "snowfall_cm": 0.0,
               "swe_kg_m2": 6.62,
@@ -2143,7 +3295,7 @@
               "condition": "slush",
               "melt_cm": 0.88,
               "rain_mm": 1.0,
-              "shovel_effort": 27.14,
+              "shovel_effort": 20.88,
               "snow_depth_cm": 1.83,
               "snowfall_cm": 0.0,
               "swe_kg_m2": 5.46,
@@ -2154,7 +3306,7 @@
               "condition": "slush",
               "melt_cm": 0.86,
               "rain_mm": 1.0,
-              "shovel_effort": 26.1,
+              "shovel_effort": 18.08,
               "snow_depth_cm": 0.95,
               "snowfall_cm": 0.0,
               "swe_kg_m2": 4.3,
@@ -2554,25 +3706,25 @@
         "verdict": {
           "alternatives": [
             {
-              "expected_effort": 16.72,
+              "expected_effort": 8.9,
               "plan": [
                 {
                   "at": "2026-12-10T19:00:00+01:00",
                   "condition": "powder",
-                  "depth_cm": 1.29,
-                  "expected_effort": 16.72,
+                  "depth_cm": 1.34,
+                  "expected_effort": 8.9,
                   "snow_stops": false
                 }
               ]
             },
             {
-              "expected_effort": 22.68,
+              "expected_effort": 10.93,
               "plan": [
                 {
-                  "at": "2026-12-11T12:00:00+01:00",
+                  "at": "2026-12-11T13:00:00+01:00",
                   "condition": "slush",
-                  "depth_cm": 1.33,
-                  "expected_effort": 22.68,
+                  "depth_cm": 0.62,
+                  "expected_effort": 10.93,
                   "snow_stops": false
                 }
               ]
@@ -2583,37 +3735,45 @@
           "generated_at": "2026-12-10T17:00:00Z",
           "latitude": 59.33,
           "longitude": 18.07,
-          "melt_by": "2026-12-11T13:00:00+01:00",
+          "melt_by": "2026-12-11T11:00:00+01:00",
           "new_snow_next_24h_cm": 6.0,
           "plan": [],
-          "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it. That saves up to about 35 min of shovelling.",
+          "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 11:00, so leave it. That saves up to about 35 min of shovelling.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 8.08,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 6.0,
+              "until": "2026-12-11T00:00:00+01:00"
+            }
+          ],
           "verdict": "skip_it_melts"
         }
       },
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 16.72,
+            "expected_effort": 8.9,
             "plan": [
               {
                 "at": "2026-12-10T19:00:00+01:00",
                 "condition": "powder",
-                "depth_cm": 1.29,
-                "expected_effort": 16.72,
+                "depth_cm": 1.34,
+                "expected_effort": 8.9,
                 "snow_stops": false
               }
             ]
           },
           {
-            "expected_effort": 22.68,
+            "expected_effort": 10.93,
             "plan": [
               {
-                "at": "2026-12-11T12:00:00+01:00",
+                "at": "2026-12-11T13:00:00+01:00",
                 "condition": "slush",
-                "depth_cm": 1.33,
-                "expected_effort": 22.68,
+                "depth_cm": 0.62,
+                "expected_effort": 10.93,
                 "snow_stops": false
               }
             ]
@@ -2624,12 +3784,20 @@
         "generated_at": "2026-12-10T17:00:00Z",
         "latitude": 59.33,
         "longitude": 18.07,
-        "melt_by": "2026-12-11T13:00:00+01:00",
+        "melt_by": "2026-12-11T11:00:00+01:00",
         "new_snow_next_24h_cm": 6.0,
         "plan": [],
-        "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 13:00, so leave it. That saves up to about 35 min of shovelling.",
+        "reason": "6 cm of snow on the way in the next 24 h. Temperatures up to +6 °C should melt it by tomorrow 11:00, so leave it. That saves up to about 35 min of shovelling.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 8.08,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 6.0,
+            "until": "2026-12-11T00:00:00+01:00"
+          }
+        ],
         "verdict": "skip_it_melts"
       }
     },
@@ -3830,6 +4998,7 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [],
           "verdict": "no_snow"
         }
       },
@@ -3846,6 +5015,7 @@
         "reason": "No snow on the ground and none expected in the next 48 h.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [],
         "verdict": "no_snow"
       }
     },
@@ -5046,25 +6216,26 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [],
           "verdict": "no_snow"
         }
       },
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 45.4,
+            "expected_effort": 46.95,
             "plan": [
               {
                 "at": "2026-12-11T06:00:00+01:00",
                 "condition": "wet",
-                "depth_cm": 12.61,
-                "expected_effort": 45.4,
+                "depth_cm": 12.6,
+                "expected_effort": 46.95,
                 "snow_stops": false
               }
             ]
           },
           {
-            "expected_effort": 87.16,
+            "expected_effort": 97.72,
             "plan": []
           }
         ],
@@ -5084,9 +6255,10 @@
             "snow_stops": false
           }
         ],
-        "reason": "Shovel now, while it is still powder. Waiting until tomorrow 06:00 means 30% more effort, because it gets wet and heavy by then.",
+        "reason": "Shovel now, while it is still powder. Waiting until tomorrow 06:00 means 35% more effort, because it gets wet and heavy by then.",
         "shoveled_at": null,
         "snow_condition_now": "powder",
+        "snowfall": [],
         "verdict": "shovel_now"
       }
     },
@@ -5690,7 +6862,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 16.49,
+              "shovel_effort": 8.88,
               "snow_depth_cm": 1.38,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 1.43,
@@ -5701,7 +6873,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 18.12,
+              "shovel_effort": 12.88,
               "snow_depth_cm": 2.74,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 2.86,
@@ -5712,7 +6884,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 19.87,
+              "shovel_effort": 17.01,
               "snow_depth_cm": 4.09,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 4.29,
@@ -5723,7 +6895,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 21.75,
+              "shovel_effort": 21.27,
               "snow_depth_cm": 5.43,
               "snowfall_cm": 1.0,
               "swe_kg_m2": 5.71,
@@ -6277,35 +7449,27 @@
         "verdict": {
           "alternatives": [
             {
-              "expected_effort": 42.09,
+              "expected_effort": 33.07,
               "plan": [
                 {
-                  "at": "2026-12-10T20:00:00+01:00",
+                  "at": "2026-12-10T19:00:00+01:00",
                   "condition": "powder",
-                  "depth_cm": 2.56,
-                  "expected_effort": 18.75,
+                  "depth_cm": 1.34,
+                  "expected_effort": 8.9,
                   "snow_stops": false
                 },
                 {
                   "at": "2026-12-11T00:00:00+01:00",
                   "condition": "powder",
-                  "depth_cm": 5.07,
-                  "expected_effort": 23.33,
+                  "depth_cm": 6.57,
+                  "expected_effort": 24.17,
                   "snow_stops": true
                 }
               ]
             },
             {
-              "expected_effort": 37.75,
-              "plan": [
-                {
-                  "at": "2026-12-11T04:00:00+01:00",
-                  "condition": "powder",
-                  "depth_cm": 7.26,
-                  "expected_effort": 37.75,
-                  "snow_stops": false
-                }
-              ]
+              "expected_effort": 30.22,
+              "plan": []
             }
           ],
           "confidence": 1.0,
@@ -6319,49 +7483,49 @@
             {
               "at": "2026-12-11T00:00:00+01:00",
               "condition": "powder",
-              "depth_cm": 7.52,
-              "expected_effort": 28.48,
+              "depth_cm": 7.84,
+              "expected_effort": 26.89,
               "snow_stops": true
             }
           ],
-          "reason": "Shovel tomorrow after 00:00, when the snow stops. Shovelling at 20:00 and again Fri after 00:00 means 1.5× the effort, as snow keeps falling until tomorrow 00:00.",
+          "reason": "Shovel tomorrow after 00:00, when the snow stops. Shovelling at 19:00 and again Fri after 00:00 means 23% more effort, as snow keeps falling until tomorrow 00:00.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 8.08,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 6.0,
+              "until": "2026-12-11T00:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_later"
         }
       },
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 201.05,
+            "expected_effort": 199.46,
             "plan": [
               {
                 "at": "2026-12-10T22:00:00+01:00",
                 "condition": "crust",
-                "depth_cm": 14.9,
-                "expected_effort": 182.3,
+                "depth_cm": 15.11,
+                "expected_effort": 186.46,
                 "snow_stops": false
               },
               {
                 "at": "2026-12-11T00:00:00+01:00",
                 "condition": "powder",
-                "depth_cm": 2.56,
-                "expected_effort": 18.75,
+                "depth_cm": 2.66,
+                "expected_effort": 13.0,
                 "snow_stops": true
               }
             ]
           },
           {
-            "expected_effort": 134.33,
-            "plan": [
-              {
-                "at": "2026-12-10T18:00:00+01:00",
-                "condition": "slush",
-                "depth_cm": 10.0,
-                "expected_effort": 97.12,
-                "snow_stops": false
-              }
-            ]
+            "expected_effort": 286.44,
+            "plan": []
           }
         ],
         "confidence": 1.0,
@@ -6382,14 +7546,22 @@
           {
             "at": "2026-12-11T00:00:00+01:00",
             "condition": "powder",
-            "depth_cm": 7.52,
-            "expected_effort": 28.48,
+            "depth_cm": 7.84,
+            "expected_effort": 26.89,
             "snow_stops": true
           }
         ],
         "reason": "Shovel now, before it freezes, and again Fri after 00:00, when the snow stops. Waiting until 22:00 means 1.6× the effort, because it freezes into a crust by then.",
         "shoveled_at": null,
         "snow_condition_now": "slush",
+        "snowfall": [
+          {
+            "depth_cm": 8.08,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 6.0,
+            "until": "2026-12-11T00:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_now"
       }
     },
@@ -6434,7 +7606,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 16.83,
+            "shovel_effort": 9.69,
             "snow_depth_cm": 2.0,
             "snowfall_cm": 0.6,
             "swe_kg_m2": 1.71,
@@ -6445,7 +7617,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 17.83,
+            "shovel_effort": 12.11,
             "snow_depth_cm": 2.98,
             "snowfall_cm": 0.6,
             "swe_kg_m2": 2.57,
@@ -6456,7 +7628,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 18.88,
+            "shovel_effort": 14.59,
             "snow_depth_cm": 3.96,
             "snowfall_cm": 0.6,
             "swe_kg_m2": 3.43,
@@ -6467,7 +7639,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 19.99,
+            "shovel_effort": 17.13,
             "snow_depth_cm": 4.91,
             "snowfall_cm": 0.6,
             "swe_kg_m2": 4.29,
@@ -6478,7 +7650,7 @@
             "condition": "powder",
             "melt_cm": 0.0,
             "rain_mm": 0.0,
-            "shovel_effort": 21.15,
+            "shovel_effort": 19.72,
             "snow_depth_cm": 5.86,
             "snowfall_cm": 0.6,
             "swe_kg_m2": 5.14,
@@ -7026,7 +8198,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 16.83,
+              "shovel_effort": 9.69,
               "snow_depth_cm": 2.0,
               "snowfall_cm": 0.6,
               "swe_kg_m2": 1.71,
@@ -7037,7 +8209,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 17.83,
+              "shovel_effort": 12.11,
               "snow_depth_cm": 2.98,
               "snowfall_cm": 0.6,
               "swe_kg_m2": 2.57,
@@ -7048,7 +8220,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 18.88,
+              "shovel_effort": 14.59,
               "snow_depth_cm": 3.96,
               "snowfall_cm": 0.6,
               "swe_kg_m2": 3.43,
@@ -7059,7 +8231,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 19.99,
+              "shovel_effort": 17.13,
               "snow_depth_cm": 4.91,
               "snowfall_cm": 0.6,
               "swe_kg_m2": 4.29,
@@ -7070,7 +8242,7 @@
               "condition": "powder",
               "melt_cm": 0.0,
               "rain_mm": 0.0,
-              "shovel_effort": 21.15,
+              "shovel_effort": 19.72,
               "snow_depth_cm": 5.86,
               "snowfall_cm": 0.6,
               "swe_kg_m2": 5.14,
@@ -7580,27 +8752,23 @@
         "verdict": {
           "alternatives": [
             {
-              "expected_effort": 51.46,
+              "expected_effort": 47.09,
               "plan": [
                 {
-                  "at": "2026-12-11T05:00:00+01:00",
+                  "at": "2026-12-10T22:00:00+01:00",
                   "condition": "powder",
-                  "depth_cm": 8.56,
-                  "expected_effort": 25.04,
+                  "depth_cm": 1.99,
+                  "expected_effort": 9.69,
                   "snow_stops": false
                 },
                 {
                   "at": "2026-12-11T15:00:00+01:00",
                   "condition": "powder",
-                  "depth_cm": 9.46,
-                  "expected_effort": 26.42,
+                  "depth_cm": 15.57,
+                  "expected_effort": 37.4,
                   "snow_stops": true
                 }
               ]
-            },
-            {
-              "expected_effort": 39.0,
-              "plan": []
             }
           ],
           "confidence": 1.0,
@@ -7614,41 +8782,45 @@
             {
               "at": "2026-12-11T15:00:00+01:00",
               "condition": "powder",
-              "depth_cm": 17.15,
-              "expected_effort": 41.11,
+              "depth_cm": 17.23,
+              "expected_effort": 40.96,
               "snow_stops": true
             }
           ],
-          "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00.",
+          "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling at 22:00 and again Fri after 15:00 means 15% more effort, as snow keeps falling until tomorrow 15:00.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 17.31,
+              "from": "2026-12-10T20:00:00+01:00",
+              "snowfall_cm": 11.4,
+              "until": "2026-12-11T15:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_later"
         }
       },
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 51.46,
+            "expected_effort": 47.09,
             "plan": [
               {
-                "at": "2026-12-11T05:00:00+01:00",
+                "at": "2026-12-10T22:00:00+01:00",
                 "condition": "powder",
-                "depth_cm": 8.56,
-                "expected_effort": 25.04,
+                "depth_cm": 1.99,
+                "expected_effort": 9.69,
                 "snow_stops": false
               },
               {
                 "at": "2026-12-11T15:00:00+01:00",
                 "condition": "powder",
-                "depth_cm": 9.46,
-                "expected_effort": 26.42,
+                "depth_cm": 15.57,
+                "expected_effort": 37.4,
                 "snow_stops": true
               }
             ]
-          },
-          {
-            "expected_effort": 39.0,
-            "plan": []
           }
         ],
         "confidence": 1.0,
@@ -7662,14 +8834,22 @@
           {
             "at": "2026-12-11T15:00:00+01:00",
             "condition": "powder",
-            "depth_cm": 17.15,
-            "expected_effort": 41.11,
+            "depth_cm": 17.23,
+            "expected_effort": 40.96,
             "snow_stops": true
           }
         ],
-        "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling tomorrow at 05:00 and again after 15:00 means 25% more effort, as snow keeps falling until tomorrow 15:00.",
+        "reason": "Shovel tomorrow after 15:00, when the snow stops. Shovelling at 22:00 and again Fri after 15:00 means 15% more effort, as snow keeps falling until tomorrow 15:00.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 17.31,
+            "from": "2026-12-10T20:00:00+01:00",
+            "snowfall_cm": 11.4,
+            "until": "2026-12-11T15:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_later"
       }
     },
@@ -8870,16 +10050,12 @@
           "reason": "No snow on the ground and none expected in the next 48 h.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [],
           "verdict": "no_snow"
         }
       },
       "verdict": {
-        "alternatives": [
-          {
-            "expected_effort": 65.42,
-            "plan": []
-          }
-        ],
+        "alternatives": [],
         "confidence": 1.0,
         "current_snow_cm": 10.0,
         "generated_at": "2026-12-10T17:00:00Z",
@@ -8899,6 +10075,7 @@
         "reason": "Shovel now. It stays below freezing (high -6 °C): left alone, 10 cm is still there in 48 h.",
         "shoveled_at": null,
         "snow_condition_now": "powder",
+        "snowfall": [],
         "verdict": "shovel_now"
       }
     },
@@ -8910,7 +10087,7 @@
             "condition": "wet",
             "melt_cm": 0.06,
             "rain_mm": 0.0,
-            "shovel_effort": 19.51,
+            "shovel_effort": 12.95,
             "snow_depth_cm": 1.57,
             "snowfall_cm": 1.5,
             "swe_kg_m2": 2.14,
@@ -8921,7 +10098,7 @@
             "condition": "wet",
             "melt_cm": 0.06,
             "rain_mm": 0.0,
-            "shovel_effort": 24.46,
+            "shovel_effort": 21.33,
             "snow_depth_cm": 3.12,
             "snowfall_cm": 1.5,
             "swe_kg_m2": 4.29,
@@ -9502,7 +10679,7 @@
               "condition": "wet",
               "melt_cm": 0.06,
               "rain_mm": 0.0,
-              "shovel_effort": 19.51,
+              "shovel_effort": 12.95,
               "snow_depth_cm": 1.57,
               "snowfall_cm": 1.5,
               "swe_kg_m2": 2.14,
@@ -9513,7 +10690,7 @@
               "condition": "wet",
               "melt_cm": 0.06,
               "rain_mm": 0.0,
-              "shovel_effort": 24.46,
+              "shovel_effort": 21.33,
               "snow_depth_cm": 3.12,
               "snowfall_cm": 1.5,
               "swe_kg_m2": 4.29,
@@ -10089,38 +11266,23 @@
         "verdict": {
           "alternatives": [
             {
-              "expected_effort": 42.49,
+              "expected_effort": 46.97,
               "plan": [
                 {
                   "at": "2026-12-11T03:00:00+01:00",
                   "condition": "crust",
-                  "depth_cm": 4.72,
-                  "expected_effort": 42.49,
+                  "depth_cm": 5.18,
+                  "expected_effort": 46.97,
                   "snow_stops": false
                 }
               ]
             },
             {
-              "expected_effort": 42.05,
-              "plan": [
-                {
-                  "at": "2026-12-10T19:00:00+01:00",
-                  "condition": "wet",
-                  "depth_cm": 1.27,
-                  "expected_effort": 17.89,
-                  "snow_stops": false
-                },
-                {
-                  "at": "2026-12-10T23:00:00+01:00",
-                  "condition": "wet",
-                  "depth_cm": 3.64,
-                  "expected_effort": 24.15,
-                  "snow_stops": false
-                }
-              ]
+              "expected_effort": 46.75,
+              "plan": []
             }
           ],
-          "confidence": 0.92,
+          "confidence": 0.97,
           "current_snow_cm": 0.0,
           "generated_at": "2026-12-10T17:00:00Z",
           "latitude": 59.33,
@@ -10129,54 +11291,47 @@
           "new_snow_next_24h_cm": 6.0,
           "plan": [
             {
-              "at": "2026-12-10T23:00:00+01:00",
+              "at": "2026-12-10T22:00:00+01:00",
               "condition": "wet",
-              "depth_cm": 4.85,
-              "expected_effort": 27.73,
-              "snow_stops": false
+              "depth_cm": 5.44,
+              "expected_effort": 29.91,
+              "snow_stops": true
             }
           ],
-          "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then.",
+          "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then.",
           "shoveled_at": "2026-12-10T18:00:00+01:00",
           "snow_condition_now": null,
+          "snowfall": [
+            {
+              "depth_cm": 6.16,
+              "from": "2026-12-10T18:00:00+01:00",
+              "snowfall_cm": 6.0,
+              "until": "2026-12-10T22:00:00+01:00"
+            }
+          ],
           "verdict": "shovel_later"
         }
       },
       "verdict": {
         "alternatives": [
           {
-            "expected_effort": 42.49,
+            "expected_effort": 46.97,
             "plan": [
               {
                 "at": "2026-12-11T03:00:00+01:00",
                 "condition": "crust",
-                "depth_cm": 4.72,
-                "expected_effort": 42.49,
+                "depth_cm": 5.18,
+                "expected_effort": 46.97,
                 "snow_stops": false
               }
             ]
           },
           {
-            "expected_effort": 42.05,
-            "plan": [
-              {
-                "at": "2026-12-10T19:00:00+01:00",
-                "condition": "wet",
-                "depth_cm": 1.27,
-                "expected_effort": 17.89,
-                "snow_stops": false
-              },
-              {
-                "at": "2026-12-10T23:00:00+01:00",
-                "condition": "wet",
-                "depth_cm": 3.64,
-                "expected_effort": 24.15,
-                "snow_stops": false
-              }
-            ]
+            "expected_effort": 46.75,
+            "plan": []
           }
         ],
-        "confidence": 0.92,
+        "confidence": 0.97,
         "current_snow_cm": 0.0,
         "generated_at": "2026-12-10T17:00:00Z",
         "latitude": 59.33,
@@ -10185,16 +11340,24 @@
         "new_snow_next_24h_cm": 6.0,
         "plan": [
           {
-            "at": "2026-12-10T23:00:00+01:00",
+            "at": "2026-12-10T22:00:00+01:00",
             "condition": "wet",
-            "depth_cm": 4.85,
-            "expected_effort": 27.73,
-            "snow_stops": false
+            "depth_cm": 5.44,
+            "expected_effort": 29.91,
+            "snow_stops": true
           }
         ],
-        "reason": "Shovel at 23:00, before it freezes. Waiting until tomorrow 03:00 means 1.5× the effort, because it freezes into a crust by then.",
+        "reason": "Shovel after 22:00, when the snow stops and before it freezes. Waiting until tomorrow 03:00 means 1.6× the effort, because it freezes into a crust by then.",
         "shoveled_at": null,
         "snow_condition_now": null,
+        "snowfall": [
+          {
+            "depth_cm": 6.16,
+            "from": "2026-12-10T18:00:00+01:00",
+            "snowfall_cm": 6.0,
+            "until": "2026-12-10T22:00:00+01:00"
+          }
+        ],
         "verdict": "shovel_later"
       }
     }

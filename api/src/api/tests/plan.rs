@@ -38,6 +38,28 @@ fn verdict_carries_the_plan() {
 }
 
 #[test]
+fn verdict_carries_the_snowfall() {
+    let upstream = Given(scenarios::snow_until_afternoon());
+    let r = request(
+        "GET",
+        "/v1/verdict?lat=59.33&lon=18.07",
+        &upstream,
+        scenarios::now(),
+    );
+    assert_documented("/v1/verdict", &r);
+    let v = body(&r);
+    let spells = v["snowfall"].as_array().unwrap();
+    assert_eq!(spells.len(), 1, "{v}");
+    assert_eq!(spells[0]["from"], "2026-12-10T20:00:00+01:00");
+    // It stops where the pass is, after the snow stops.
+    assert_eq!(spells[0]["until"], v["plan"][0]["at"]);
+    for key in ["snowfall_cm", "depth_cm"] {
+        let x = spells[0][key].as_f64().unwrap();
+        assert_eq!(x, (x * 100.0).round() / 100.0, "{key}");
+    }
+}
+
+#[test]
 fn the_documented_example_is_the_engines_answer() {
     let upstream = Given(scenarios::wet_then_freeze());
     let r = request(

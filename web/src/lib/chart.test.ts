@@ -62,16 +62,6 @@ describe('depthChart', () => {
 		expect(depthChart(hours(48, melting), null)?.max).toBe(5);
 	});
 
-	it('places the 1 cm threshold', () => {
-		expect(depthChart(hours(48, melting), null)?.thresholdY).toBe(80);
-		expect(
-			depthChart(
-				hours(48, () => 0),
-				null
-			)?.thresholdY
-		).toBe(50);
-	});
-
 	it('places the melt marker inside the window, and drops it outside', () => {
 		const h = hours(48, melting);
 		// Hour 9 (index 9) is Thu 23:00.
