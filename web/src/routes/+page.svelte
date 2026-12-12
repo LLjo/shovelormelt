@@ -17,7 +17,7 @@
 	import VerdictCard from '#lib/components/VerdictCard.svelte';
 	import { formatWait, headline, offsetOf } from '#lib/format.ts';
 	import type { Place } from '#lib/geocode.ts';
-	import { loadPlace, savePlace } from '#lib/location.ts';
+	import { geolocationPermission, loadPlace, savePlace, startupAction } from '#lib/location.ts';
 	import { clearShoveled, loadShoveled, saveShoveled } from '#lib/shoveled.ts';
 	import { pageTitle } from '#lib/title.ts';
 
@@ -32,6 +32,8 @@
 	let moreOpen = $state(false);
 	/** The driveway in m², one size for every place. */
 	let area = $state(AREA_DEFAULT);
+	/** Set on load when there is no saved place and the browser may be asked for one. */
+	let autolocate = $state(false);
 
 	let controller: AbortController | null = null;
 	let ticker: ReturnType<typeof setInterval> | null = null;
@@ -178,6 +180,12 @@
 		if (s) area = loadArea(s);
 		const saved = s ? loadPlace(s) : null;
 		if (saved) load(saved);
+		else {
+			void geolocationPermission(navigator).then((permission) => {
+				if (place !== null) return;
+				autolocate = startupAction(null, permission) === 'locate';
+			});
+		}
 		return () => {
 			controller?.abort();
 			stopTicker();
@@ -215,7 +223,7 @@
 			<!-- Before hydration, app.html marks <html data-place> when a place is saved, so returning
 			     visitors see skeletons instead of a flash of the location picker. -->
 			<div class={mounted ? '' : '[[data-place]_&]:hidden'}>
-				<LocationPicker {place} busy={verdict.status === 'loading'} onpick={load} />
+				<LocationPicker {place} {autolocate} busy={verdict.status === 'loading'} onpick={load} />
 			</div>
 			{#if !mounted}
 				<div class="hidden flex-col gap-4 [[data-place]_&]:flex" aria-hidden="true">

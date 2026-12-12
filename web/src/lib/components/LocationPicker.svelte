@@ -3,8 +3,17 @@
 	import { describeSearchFailure, searchCities, type Place } from '#lib/geocode.ts';
 	import { locate, type LocateFailure } from '#lib/location.ts';
 
-	let { place, busy, onpick }: { place: Place | null; busy: boolean; onpick: (p: Place) => void } =
-		$props();
+	let {
+		place,
+		busy,
+		autolocate = false,
+		onpick
+	}: {
+		place: Place | null;
+		busy: boolean;
+		autolocate?: boolean;
+		onpick: (p: Place) => void;
+	} = $props();
 
 	const LOCATE_COPY: Record<LocateFailure, string> = {
 		denied: 'Location access is off. Search for a city instead.',
@@ -47,11 +56,13 @@
 		changeButton?.focus();
 	}
 
-	async function useMyLocation() {
+	async function useMyLocation(auto = false) {
 		locating = true;
 		locateNotice = null;
 		const res = await locate(typeof navigator === 'undefined' ? undefined : navigator.geolocation);
 		locating = false;
+		// The visitor picked a city while the prompt was open: keep their choice.
+		if (auto && place !== null) return;
 		if (res.ok) {
 			await pick(res.place);
 			return;
@@ -60,6 +71,14 @@
 		await tick();
 		searchInput?.focus();
 	}
+
+	// Asks once, when the page decides there is no saved place; never again, whatever the answer.
+	let autoStarted = false;
+	$effect(() => {
+		if (!autolocate || autoStarted) return;
+		autoStarted = true;
+		void useMyLocation(true);
+	});
 
 	async function search(event: SubmitEvent) {
 		event.preventDefault();
@@ -128,7 +147,7 @@
 					type="button"
 					class="btn btn-primary"
 					disabled={locating || busy}
-					onclick={useMyLocation}
+					onclick={() => useMyLocation()}
 				>
 					{#if locating}<span class="loading loading-spinner loading-sm" aria-hidden="true"
 						></span>{/if}
@@ -138,6 +157,10 @@
 					<button type="button" class="btn btn-ghost" onclick={cancel}>Cancel</button>
 				{/if}
 			</div>
+
+			{#if locating}
+				<p role="status">Finding your location…</p>
+			{/if}
 
 			{#if locateNotice}
 				<div class="alert alert-warning" role="status">

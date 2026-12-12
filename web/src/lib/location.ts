@@ -63,3 +63,25 @@ export function locate(geo: Geolocation | undefined): Promise<LocateResult> {
 		);
 	});
 }
+
+export type PermissionStatus = PermissionState | 'unsupported';
+/** What to do on load: use the saved place, ask the browser for the location, or show the search. */
+export type StartupAction = 'saved' | 'locate' | 'search';
+
+/** Whether the browser may give a location: `granted`, `prompt`, `denied`, or `unsupported` if it can't tell. */
+export async function geolocationPermission(
+	nav: Pick<Navigator, 'geolocation' | 'permissions'> | undefined
+): Promise<PermissionStatus> {
+	if (!nav?.geolocation || !nav.permissions) return 'unsupported';
+	try {
+		return (await nav.permissions.query({ name: 'geolocation' })).state;
+	} catch {
+		return 'unsupported';
+	}
+}
+
+/** A saved place is used without asking; only an unanswered or granted permission starts a lookup. */
+export function startupAction(saved: Place | null, permission: PermissionStatus): StartupAction {
+	if (saved) return 'saved';
+	return permission === 'granted' || permission === 'prompt' ? 'locate' : 'search';
+}
