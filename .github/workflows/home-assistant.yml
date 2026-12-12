@@ -32,8 +32,10 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Not in home-assistant/brands yet (docs/home-assistant.md, next steps).
-          ignore: brands
+          # brands: not in home-assistant/brands yet (docs/home-assistant.md, next steps).
+          # license: HACS reads it from the default branch, which has no LICENSE until this
+          # branch merges. Remove `license` from this list after the merge.
+          ignore: brands license
 
   pytest:
     name: pytest
