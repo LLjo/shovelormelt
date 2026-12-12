@@ -1,0 +1,51 @@
+name: HACS/hassfest
+
+# The Home Assistant integration in custom_components/shovelormelt: Home Assistant's own manifest
+# and translations check, HACS's repository check, and the tests.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly, so a change in Home Assistant or HACS that breaks the integration shows up.
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ha-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hassfest:
+    name: hassfest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # brands: not in home-assistant/brands yet (docs/home-assistant.md, next steps).
+          # license: HACS reads it from the default branch, which has no LICENSE until this
+          # branch merges. Remove `license` from this list after the merge.
+          ignore: brands license
+
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - run: pip install -r requirements_test.txt
+      - run: pytest tests/components/shovelormelt

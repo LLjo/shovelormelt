@@ -1,0 +1,35 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "shovel_needed": {
+        "default": "mdi:shovel-off",
+        "state": {
+          "on": "mdi:shovel"
+        }
+      }
+    },
+    "sensor": {
+      "verdict": {
+        "default": "mdi:snowflake-melt",
+        "state": {
+          "no_snow": "mdi:weather-sunny",
+          "shovel_now": "mdi:shovel",
+          "shovel_later": "mdi:shovel",
+          "shovel_twice": "mdi:shovel"
+        }
+      },
+      "next_shovel": {
+        "default": "mdi:shovel"
+      },
+      "current_snow": {
+        "default": "mdi:snowflake"
+      },
+      "new_snow_next_24h": {
+        "default": "mdi:weather-snowy-heavy"
+      },
+      "confidence": {
+        "default": "mdi:gauge"
+      }
+    }
+  }
+}

@@ -2,12 +2,25 @@
 
 Shovel or let it melt? Web app + public API that tells you when to shovel your snow, if at all, for the least effort.
 
+## Home Assistant
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=LLjo&repository=shovelormelt&category=integration)
+
+Install the Shovel or Melt integration with [HACS](https://hacs.xyz), no YAML:
+
+1. In HACS, ⋮ → **Custom repositories**: add `https://github.com/LLjo/shovelormelt`, type **Integration** (or use the badge above).
+2. Search HACS for **Shovel or Melt** and **Download**, then restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Shovel or Melt**. It starts at your home location and a 50 m² driveway.
+
+Each location becomes a device with the verdict, the next shovel time, snow on the ground, new snow in the next 24 hours, the confidence, and a "Shovel needed" binary sensor. Entities, a "tell me when it is time to shovel" automation, and a YAML-only setup with the RESTful integration: [docs/home-assistant.md](docs/home-assistant.md). Weather data by [Open-Meteo](https://open-meteo.com).
+
 ## Layout
 
 - `api/`: Rust Cloudflare Worker ([workers-rs](https://github.com/cloudflare/workers-rs)), the public API v1 (below).
   - `api/src/engine.rs`: pure shovel planner, forecast -> the plan with the least effort, and a verdict ([docs/engine.md](docs/engine.md)). `api/src/snowpack.rs`: the hourly snowpack simulation behind it. `api/src/weather.rs`: Open-Meteo URL and parser.
   - `api/src/api.rs`: routing, validation and responses (pure, tested natively over fixtures); `api/src/lib.rs`: the Workers glue (rate limit, Cache API, daily cap on Open-Meteo calls, CORS).
 - `web/`: SvelteKit (Svelte 5, TypeScript strict) + Tailwind + DaisyUI, built for Cloudflare with `adapter-cloudflare`.
+- `custom_components/shovelormelt/`: the Home Assistant integration (with `hacs.json`, at the repository root as HACS requires); its tests are in `tests/components/shovelormelt/`.
 
 ## Prerequisites
 
@@ -35,8 +48,6 @@ Free, no key, CORS `*`. Described in [`api/openapi.json`](api/openapi.json) and 
 - `GET /health`, `GET /openapi.json`, `GET /docs`.
 
 Coordinates are rounded to 2 decimals. The Open-Meteo response for a rounded location is cached for 30 minutes with the Workers Cache API (`X-Cache: HIT|MISS`). Each IP may make 20 requests per minute to `/v1/*` (`[[ratelimits]]` in `wrangler.toml`), after which the API answers 429. When the forecast is unusable (an upstream error, non-finite values, or no hours after now), the API answers 502 or 503 with a JSON error, never a verdict.
-
-Home Assistant: [docs/home-assistant.md](docs/home-assistant.md).
 
 Deploying to Cloudflare (Workers, custom domains, GitHub Actions): [docs/deploy.md](docs/deploy.md).
 
@@ -86,3 +97,10 @@ Imports from `src/lib` use the SvelteKit 3 subpath import `#lib/...` with the fi
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request: the API job runs fmt, clippy, test, `worker-build` and `npm test` (OpenAPI validation, end to end under `wrangler dev`); the web job runs lint, check, test and build. There is no deploy step.
+
+`.github/workflows/home-assistant.yml` ("HACS/hassfest") checks the integration on every push, pull request and weekly: [hassfest](https://developers.home-assistant.io/blog/2020/04/16/hassfest/) (manifest, translations, icons), the [HACS action](https://hacs.xyz/docs/publish/action/) and pytest. To run the tests locally (Python 3.14):
+
+```sh
+python3.14 -m venv .venv && .venv/bin/pip install -r requirements_test.txt
+.venv/bin/pytest tests/components/shovelormelt
+```

@@ -1,0 +1,12 @@
+{
+  "domain": "shovelormelt",
+  "name": "Shovel or Melt",
+  "codeowners": ["@LLjo"],
+  "config_flow": true,
+  "documentation": "https://github.com/LLjo/shovelormelt/blob/main/docs/home-assistant.md",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/LLjo/shovelormelt/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
