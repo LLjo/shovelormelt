@@ -23,6 +23,8 @@ SHOVEL_NEEDED_WITHIN: Final = timedelta(hours=12)
 
 # When a 429 comes without a usable Retry-After.
 DEFAULT_RETRY_AFTER: Final = 60
+# The longest wait the API asks for is until 00:00 UTC (daily_capacity); a longer one is broken.
+MAX_RETRY_AFTER: Final = 24 * 3600
 
 VERDICTS: Final = [
     "no_snow",

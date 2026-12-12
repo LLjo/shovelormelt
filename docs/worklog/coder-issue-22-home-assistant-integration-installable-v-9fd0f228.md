@@ -62,3 +62,13 @@
   200 m² changed the plan.
 - Not done: the HACS action cannot run locally (Docker); a local `brand/` icon (HA shows "icon not
   available" until home-assistant/brands has it).
+
+## Fix round 1 (tester)
+
+- Retry-After is capped at a day (the API's longest real wait, `daily_capacity` until 00:00 UTC): a
+  huge value raised OverflowError in the coordinator, or silenced polling for years.
+- `parse_verdict` refuses non-finite or non-number numbers (aiohttp's `json.loads` accepts NaN and
+  Infinity), times without a UTC offset or that do not parse (`melt_by` included), and a reason that
+  is not text. The parsed pass times are kept on `Verdict.passes`, not parsed again per state write.
+- Tests: `test_api.py`, `test_retry_after_is_capped_at_a_day`, `test_malformed_body_fails_the_poll`
+  (50 pass).

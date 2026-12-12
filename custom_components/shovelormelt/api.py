@@ -5,12 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
+import math
 from typing import Any
 
 import aiohttp
 from homeassistant.util import dt as dt_util
 
-from .const import API_TIMEOUT, API_URL, DEFAULT_RETRY_AFTER, VERDICTS
+from .const import (
+    API_TIMEOUT,
+    API_URL,
+    DEFAULT_RETRY_AFTER,
+    MAX_RETRY_AFTER,
+    VERDICTS,
+)
 
 
 class ShovelOrMeltError(Exception):
@@ -47,21 +54,35 @@ class Verdict:
     verdict: str
     reason: str
     plan: list[dict[str, Any]]
+    # The `at` of each pass in `plan`, parsed.
+    passes: list[datetime]
     melt_by: datetime | None
     confidence: float
     current_snow_cm: float
     new_snow_next_24h_cm: float
 
     @property
-    def passes(self) -> list[datetime]:
-        """The times of every pass in the plan, in order."""
-        # parse_verdict checked that every time parses.
-        return [dt_util.parse_datetime(p["at"]) for p in self.plan]  # type: ignore[misc]
-
-    @property
     def next_shovel(self) -> datetime | None:
         """When the first pass of the plan is, if there is one."""
-        return self.passes[0] if self.plan else None
+        return self.passes[0] if self.passes else None
+
+
+def _time(value: Any) -> datetime:
+    """An RFC 3339 time with a UTC offset, as the API sends them."""
+    if not isinstance(value, str) or (at := dt_util.parse_datetime(value)) is None:
+        raise ValueError(f"not a time: {value!r}")
+    if at.tzinfo is None:
+        raise ValueError(f"time without a UTC offset: {value!r}")
+    return at
+
+
+def _number(value: Any) -> float:
+    """A finite number (JSON has no NaN or infinity, but a broken body might)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"not a number: {value!r}")
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {value!r}")
+    return float(value)
 
 
 def parse_verdict(body: Any) -> Verdict:
@@ -71,29 +92,33 @@ def parse_verdict(body: Any) -> Verdict:
         if verdict not in VERDICTS:
             raise ValueError(f"unknown verdict {verdict!r}")
         plan = body["plan"]
-        if not isinstance(plan, list) or any(
-            dt_util.parse_datetime(p["at"]) is None for p in plan
-        ):
-            raise ValueError("plan without times")
+        if not isinstance(plan, list):
+            raise ValueError("plan is not a list")
+        reason = body["reason"]
+        if not isinstance(reason, str):
+            raise ValueError(f"reason is not text: {reason!r}")
         melt_by = body["melt_by"]
         return Verdict(
             verdict=verdict,
-            reason=str(body["reason"]),
+            reason=reason,
             plan=plan,
-            melt_by=dt_util.parse_datetime(melt_by) if melt_by else None,
-            confidence=float(body["confidence"]),
-            current_snow_cm=float(body["current_snow_cm"]),
-            new_snow_next_24h_cm=float(body["new_snow_next_24h_cm"]),
+            passes=[_time(p["at"]) for p in plan],
+            melt_by=None if melt_by is None else _time(melt_by),
+            confidence=_number(body["confidence"]),
+            current_snow_cm=_number(body["current_snow_cm"]),
+            new_snow_next_24h_cm=_number(body["new_snow_next_24h_cm"]),
         )
     except (KeyError, TypeError, ValueError) as err:
         raise ShovelOrMeltConnectionError(f"Not a verdict: {err}") from err
 
 
 def _retry_after(response: aiohttp.ClientResponse) -> int:
+    """Seconds to wait, from Retry-After: at least 1, at most a day."""
     try:
-        return max(int(response.headers["Retry-After"]), 1)
+        seconds = int(response.headers["Retry-After"])
     except (KeyError, ValueError):
         return DEFAULT_RETRY_AFTER
+    return min(max(seconds, 1), MAX_RETRY_AFTER)
 
 
 async def async_get_verdict(

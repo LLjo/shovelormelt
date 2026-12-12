@@ -1,0 +1,59 @@
+"""Tester edge cases."""
+from __future__ import annotations
+import pytest
+from custom_components.shovelormelt.api import parse_verdict, ShovelOrMeltConnectionError, async_get_verdict, ShovelOrMeltRetryLater, ShovelOrMeltInvalidRequest
+from custom_components.shovelormelt.const import API_URL
+from custom_components.shovelormelt.config_flow import location_unique_id
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+BASE = {"verdict":"no_need","reason":"r","plan":[],"melt_by":None,"confidence":0.5,"current_snow_cm":0,"new_snow_next_24h_cm":0}
+
+@pytest.mark.parametrize("patch", [
+    {"plan":[None]}, {"plan":["x"]}, {"plan":[{}]}, {"plan":[{"at":5}]}, {"plan":{"at":1}},
+    {"melt_by":"garbage"}, {"melt_by":5}, {"confidence":"inf"}, {"current_snow_cm":"x"},
+    {"verdict":["a"]}, {"verdict":None}, {"reason":None},
+])
+def test_bad(patch):
+    try:
+        v = parse_verdict({**BASE, **patch})
+        print("ACCEPTED", patch, v)
+    except ShovelOrMeltConnectionError:
+        pass
+
+@pytest.mark.parametrize("body", [None, [], "x", 5])
+def test_bad_body(body):
+    with pytest.raises(ShovelOrMeltConnectionError):
+        parse_verdict(body)
+
+async def test_http(hass, aioclient_mock):
+    s = async_get_clientsession(hass)
+    aioclient_mock.get(API_URL, status=429, headers={"Retry-After":"abc"}, text="not json")
+    with pytest.raises(ShovelOrMeltRetryLater) as e:
+        await async_get_verdict(s, 1, 2, 50)
+    print("retry", e.value.retry_after)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, status=400, json=["x"])
+    with pytest.raises(ShovelOrMeltInvalidRequest):
+        await async_get_verdict(s, 1, 2, 50)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, status=200, text="<html>")
+    with pytest.raises(ShovelOrMeltConnectionError):
+        await async_get_verdict(s, 1, 2, 50)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, status=429, headers={"Retry-After":"-5"}, json={})
+    with pytest.raises(ShovelOrMeltRetryLater) as e:
+        await async_get_verdict(s, 1, 2, 50)
+    print("neg", e.value.retry_after)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, status=429, headers={"Retry-After":"999999999"}, json={})
+    with pytest.raises(ShovelOrMeltRetryLater) as e:
+        await async_get_verdict(s, 1, 2, 50)
+    print("huge", e.value.retry_after)
+
+async def test_overflow(hass, config_entry, aioclient_mock):
+    from custom_components.shovelormelt.coordinator import ShovelOrMeltCoordinator
+    aioclient_mock.get(API_URL, status=429, headers={"Retry-After":"900000000000"}, json={})
+    c = ShovelOrMeltCoordinator(hass, config_entry)
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+    with pytest.raises(UpdateFailed):
+        await c._async_update_data()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from http import HTTPStatus
+import json
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -173,3 +174,69 @@ async def test_429_without_retry_after_waits_a_minute(
     freezer.tick(timedelta(seconds=1))
     await coordinator.async_refresh()
     assert aioclient_mock.call_count == 2
+
+
+async def test_retry_after_is_capped_at_a_day(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    verdict: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """An absurd Retry-After fails the poll as usual and blocks requests for a day at most."""
+    aioclient_mock.get(API_URL, json=verdict)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        API_URL,
+        status=HTTPStatus.TOO_MANY_REQUESTS,
+        json={"error": "rate_limited", "message": "x"},
+        headers={"Retry-After": "900000000000"},
+    )
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+
+    freezer.tick(timedelta(hours=23, minutes=59))
+    await coordinator.async_refresh()
+    assert aioclient_mock.call_count == 1
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, json=verdict)
+    freezer.tick(timedelta(minutes=1))
+    await coordinator.async_refresh()
+    assert aioclient_mock.call_count == 1
+    assert coordinator.last_update_success
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"confidence": float("nan")},
+        {"confidence": float("inf")},
+        {"current_snow_cm": "4"},
+        {"new_snow_next_24h_cm": None},
+        {"melt_by": "garbage"},
+        {"melt_by": "2026-12-11T13:00:00"},
+        {"reason": None},
+        {"plan": [{"at": "2026-12-10T22:00:00"}]},
+        {"plan": [{"at": None}]},
+        {"plan": "soon"},
+    ],
+)
+async def test_malformed_body_fails_the_poll(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    verdict: dict[str, Any],
+    change: dict[str, Any],
+) -> None:
+    """A body that is not a verdict (non-finite numbers, times without an offset) is refused."""
+    aioclient_mock.get(API_URL, text=json.dumps({**verdict, **change}))
+
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
