@@ -4,6 +4,11 @@ target/
 # Node
 node_modules/
 
+# Python (the Home Assistant integration's tests)
+.venv/
+__pycache__/
+.pytest_cache/
+
 # Build / tooling output
 build/
 .svelte-kit/

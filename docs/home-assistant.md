@@ -1,8 +1,75 @@
 # Home Assistant
 
-The [public API](../api/openapi.json) is free and needs no key. Home Assistant can poll it with the [RESTful integration](https://www.home-assistant.io/integrations/rest/).
+Two ways in: the **Shovel or Melt integration**, installed with [HACS](https://hacs.xyz) and set up in the UI with no YAML, or the [RESTful integration](https://www.home-assistant.io/integrations/rest/) with a few lines of YAML ([below](#with-yaml-the-restful-integration)). Both poll the free [public API](../api/openapi.json), which needs no key.
 
-## Sensor
+## Install with HACS
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=LLjo&repository=shovelormelt&category=integration)
+
+The badge opens HACS on your Home Assistant with the repository filled in. By hand:
+
+1. In HACS, open the menu (⋮) → **Custom repositories**, add `https://github.com/LLjo/shovelormelt` with the type **Integration**.
+2. Search HACS for **Shovel or Melt**, open it and **Download**.
+3. Restart Home Assistant.
+4. **Settings → Devices & services → Add integration**, search for **Shovel or Melt**.
+
+The form starts at your home location (Settings → System → General) and a 50 m² driveway. Change the name, the coordinates or the area (5 to 2000 m²) if you like; the coordinates are rounded to 2 decimals (about 1 km). It asks the API once before it saves, so a location or an area the API refuses shows as an error on the form. Add the integration again for another location; the same location to 2 decimals is refused as already set up. To change the location or the area later: the integration's **Configure** button.
+
+Without HACS, copy `custom_components/shovelormelt` from this repository into the `custom_components` folder of your Home Assistant configuration (next to `configuration.yaml`) and restart, then add it as in step 4.
+
+## Entities
+
+Each location is one device, "Shovel or Melt" and its name ("Shovel or Melt Home" for a location called Home), with these entities. The entity IDs below are for Home; they follow the device name.
+
+| Entity | State |
+| --- | --- |
+| `sensor.shovel_or_melt_home_verdict` | The verdict: `no_snow`, `no_need`, `skip_it_melts`, `shovel_now`, `shovel_later` or `shovel_twice` ([meanings](#sensor)), shown as "Nothing to shovel", "Shovel later" and so on. Attributes: `reason` (one to three sentences, ready for a notification), `plan` (the passes, as [below](#sensor)), `melt_by` and `confidence` (0 to 1). |
+| `sensor.shovel_or_melt_home_next_shovel_time` | The first pass of the plan, a timestamp: dashboards show it as "in 3 hours". `unknown` when there is nothing to shovel. |
+| `sensor.shovel_or_melt_home_snow_on_the_ground` | Snow on the ground now, in cm. |
+| `sensor.shovel_or_melt_home_new_snow_next_24h` | Snowfall forecast for the next 24 hours, in cm. |
+| `sensor.shovel_or_melt_home_confidence` | The verdict's confidence, in %. |
+| `binary_sensor.shovel_or_melt_home_shovel_needed` | `on` when the plan has a pass within 12 hours (the current hour counts), handy as an automation condition. |
+
+The integration polls every 30 minutes, as often as the API refreshes its forecast. When the API cannot answer, the entities become `unavailable` until the next poll that succeeds. When it answers 429 (more than 20 requests a minute from your IP) or 503 with `Retry-After`, the integration sends nothing before that time, also when you refresh by hand. It does not send `shoveled_at` (yet): to tell the API you shovelled, use the [RESTful integration](#tell-it-you-shovelled).
+
+## Automation: tell me when it is time to shovel
+
+This automation sends a notification when the first pass of the plan is due: when its time comes, or right away when a poll brings a plan whose first pass is already here. It sends nothing when the plan is to leave the snow. Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`), and `home` in the entity IDs with your location's name. In the automation editor, ⋮ → **Edit in YAML** and paste it without the first line.
+
+```yaml
+automation:
+  - alias: "Snow: tell me when to shovel"
+    triggers:
+      # The next shovel time has come (or was already here when the plan arrived).
+      - trigger: template
+        value_template: >-
+          {% set at = states('sensor.shovel_or_melt_home_next_shovel_time') %}
+          {{ at not in ['unknown', 'unavailable'] and as_datetime(at) <= now() }}
+    conditions:
+      # At most one notification every 3 hours.
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none
+             or now() - this.attributes.last_triggered > timedelta(hours=3) }}
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          title: "Time to shovel"
+          message: "{{ state_attr('sensor.shovel_or_melt_home_verdict', 'reason') }}"
+```
+
+How it behaves (a plan that moves, the current hour, repeats) is explained with the [same automation for the RESTful sensor](#automation-tell-me-when-it-is-time-to-shovel-1).
+
+## Next steps for the integration
+
+- Submit it to the HACS default store, so users find it in HACS without adding a custom repository.
+- Add its icon and logo to [home-assistant/brands](https://github.com/home-assistant/brands), so the integration shows them instead of a placeholder (the HACS check `brands` is skipped in CI until then).
+
+## With YAML: the RESTful integration
+
+The RESTful integration polls the API with a few lines of YAML and needs nothing installed.
+
+### Sensor
 
 Add this to `configuration.yaml` and replace the coordinates with yours. The API rounds them to 2 decimals (about 1 km) anyway. It refreshes its forecast every 30 minutes, so polling more often than `scan_interval: 1800` gains nothing.
 
@@ -58,11 +125,11 @@ To use the location set in Home Assistant instead of fixed coordinates, replace 
 
 If the API cannot reach the weather service, it answers with an HTTP error, and the sensor becomes `unavailable` until the next poll succeeds.
 
-## Tell it the size of your driveway
+### Tell it the size of your driveway
 
 The effort is for a 50 m² driveway. Pass `area_m2` (5 to 2000, whole square metres) for yours: `…/v1/verdict?lat=59.33&lon=18.07&area_m2=80`. The setup of a pass stays the same and the shovelling grows with the area, so a bigger driveway takes more minutes, and the plan can change too: it may be better to shovel in more, smaller passes. Both the verdict and `/v1/forecast` take it. A value outside the range makes the API answer 400, and the sensor `unavailable`. With the time from the next section, add it to the same URL: `&area_m2=80`.
 
-## Tell it you shovelled
+### Tell it you shovelled
 
 The API assumes nobody has touched the snow. Once you have cleared the driveway, pass `shoveled_at` and it counts only the snow that falls (and melts or freezes) after that. It takes `now` or a time with a UTC offset within the last 72 hours; an older or future time makes the API answer 400, and the sensor `unavailable`.
 
@@ -114,7 +181,7 @@ rest:
 
 The verdict echoes `shoveled_at` (`null` without a time); add it to `json_attributes` to see it. With a time, `current_snow_cm` is the snow that came down since, as it lies now. The pass counts from the start of its hour, so snow that fell earlier in that hour counts as fallen since.
 
-## The next shovel time
+### The next shovel time
 
 A [template sensor](https://www.home-assistant.io/integrations/template/) turns the first pass of the plan into a timestamp. Dashboards show it as "in 3 hours", and automations can trigger on it. Add it to `configuration.yaml` next to the `rest:` block:
 
@@ -132,7 +199,7 @@ template:
 
 This creates `sensor.next_shovel_time`. It is `unknown` when there is nothing to shovel. The plan's times are on the hour, in the location's time zone.
 
-## Automation: tell me when it is time to shovel
+### Automation: tell me when it is time to shovel
 
 This automation sends a notification when the first pass of the plan is due: when its time comes, or right away when a poll brings a plan that says "now". It sends nothing when the plan is to leave the snow (it melts, or it is not worth it). Replace `notify.mobile_app_my_phone` with your own notifier (Settings → Developer tools → Actions, search for `notify.`).
 
@@ -179,6 +246,6 @@ There is no confidence filter on purpose. `confidence` says how likely the same 
 
 If you put automations in `automations.yaml` (the UI editor's file), leave out the top-level `automation:` key and paste the list item.
 
-## Limits
+### Limits
 
 Each IP may make 20 requests per minute to `/v1/*`. One sensor polling every 30 minutes is nowhere near that. The full API is described in [`openapi.json`](../api/openapi.json), and as a browsable reference at `https://api.shovelormelt.com/docs`. How the plan is made: [engine.md](engine.md).

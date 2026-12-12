@@ -1,0 +1,101 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a driveway",
+        "description": "Where is the driveway, and how big is it? It starts at your home location.",
+        "data": {
+          "name": "Name",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "area_m2": "Driveway area"
+        },
+        "data_description": {
+          "name": "The device is called \"Shovel or Melt\" and this name.",
+          "latitude": "Rounded to 2 decimals (about 1 km).",
+          "longitude": "Rounded to 2 decimals (about 1 km).",
+          "area_m2": "5 to 2000 m². A bigger driveway takes longer to clear, which can change the plan."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Can't reach Shovel or Melt. Try again in a minute.",
+      "invalid_location": "Shovel or Melt does not accept this location.",
+      "invalid_area": "The area must be 5 to 2000 m².",
+      "rate_limited": "Too many requests. Try again in a minute."
+    },
+    "abort": {
+      "already_configured": "This location (to about 1 km) is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Driveway",
+        "data": {
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "area_m2": "Driveway area"
+        },
+        "data_description": {
+          "latitude": "Rounded to 2 decimals (about 1 km).",
+          "longitude": "Rounded to 2 decimals (about 1 km).",
+          "area_m2": "5 to 2000 m². A bigger driveway takes longer to clear, which can change the plan."
+        }
+      }
+    },
+    "error": {
+      "already_configured": "Another entry already has this location (to about 1 km).",
+      "cannot_connect": "Can't reach Shovel or Melt. Try again in a minute.",
+      "invalid_location": "Shovel or Melt does not accept this location.",
+      "invalid_area": "The area must be 5 to 2000 m².",
+      "rate_limited": "Too many requests. Try again in a minute."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "shovel_needed": {
+        "name": "Shovel needed"
+      }
+    },
+    "sensor": {
+      "verdict": {
+        "name": "Verdict",
+        "state": {
+          "no_snow": "Nothing to shovel",
+          "no_need": "No need to shovel",
+          "skip_it_melts": "Leave it, it melts",
+          "shovel_now": "Shovel now",
+          "shovel_later": "Shovel later",
+          "shovel_twice": "Shovel twice or more"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason"
+          },
+          "plan": {
+            "name": "Plan"
+          },
+          "melt_by": {
+            "name": "Melts by"
+          },
+          "confidence": {
+            "name": "Confidence"
+          }
+        }
+      },
+      "next_shovel": {
+        "name": "Next shovel time"
+      },
+      "current_snow": {
+        "name": "Snow on the ground"
+      },
+      "new_snow_next_24h": {
+        "name": "New snow next 24h"
+      },
+      "confidence": {
+        "name": "Confidence"
+      }
+    }
+  }
+}
