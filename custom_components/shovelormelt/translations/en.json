@@ -58,6 +58,16 @@
         "name": "Shovel needed"
       }
     },
+    "button": {
+      "mark_shoveled": {
+        "name": "Mark as shoveled"
+      }
+    },
+    "datetime": {
+      "last_shoveled": {
+        "name": "Last shoveled"
+      }
+    },
     "sensor": {
       "verdict": {
         "name": "Verdict",
@@ -95,6 +105,18 @@
       },
       "confidence": {
         "name": "Confidence"
+      }
+    }
+  },
+  "services": {
+    "mark_shoveled": {
+      "name": "Mark as shoveled",
+      "description": "Tells Shovel or Melt that the driveway was shoveled. The verdict then counts only the snow after that.",
+      "fields": {
+        "time": {
+          "name": "Time",
+          "description": "When it was shoveled, within the last 72 hours. Leave out for now; a time in the future counts as now."
+        }
       }
     }
   }

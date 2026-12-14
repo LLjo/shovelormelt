@@ -31,3 +31,12 @@ class ShovelOrMeltEntity(CoordinatorEntity[ShovelOrMeltCoordinator]):
             entry_type=DeviceEntryType.SERVICE,
             configuration_url="https://shovelormelt.com",
         )
+
+
+class ShovelOrMeltLocalEntity(ShovelOrMeltEntity):
+    """An entity that works on what is kept here, so it needs no answer from the API."""
+
+    @property
+    def available(self) -> bool:
+        """Always: marking the driveway as shoveled works while the API is down."""
+        return True

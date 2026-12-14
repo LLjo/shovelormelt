@@ -122,15 +122,26 @@ def _retry_after(response: aiohttp.ClientResponse) -> int:
 
 
 async def async_get_verdict(
-    session: aiohttp.ClientSession, latitude: float, longitude: float, area_m2: int
+    session: aiohttp.ClientSession,
+    latitude: float,
+    longitude: float,
+    area_m2: int,
+    shoveled_at: datetime | None = None,
 ) -> Verdict:
-    """Ask the API for the verdict at a location, for a driveway of `area_m2`."""
+    """Ask the API for the verdict at a location, for a driveway of `area_m2`.
+
+    With `shoveled_at` (within the last 72 hours), only the snow after it counts.
+    """
     params = {
         # The API rounds to 2 decimals (about 1 km) anyway.
         "lat": f"{latitude:.2f}",
         "lon": f"{longitude:.2f}",
         "area_m2": str(round(area_m2)),
     }
+    if shoveled_at is not None:
+        params["shoveled_at"] = dt_util.as_utc(shoveled_at).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
     try:
         async with session.get(
             API_URL, params=params, timeout=aiohttp.ClientTimeout(total=API_TIMEOUT)

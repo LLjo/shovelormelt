@@ -1,0 +1,11 @@
+mark_shoveled:
+  target:
+    entity:
+      integration: shovelormelt
+      domain: datetime
+  fields:
+    time:
+      required: false
+      example: "2026-12-10 08:00:00"
+      selector:
+        datetime:
