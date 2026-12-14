@@ -29,8 +29,46 @@ Each location is one device, "Shovel or Melt" and its name ("Shovel or Melt Home
 | `sensor.shovel_or_melt_home_new_snow_next_24h` | Snowfall forecast for the next 24 hours, in cm. |
 | `sensor.shovel_or_melt_home_confidence` | The verdict's confidence, in %. |
 | `binary_sensor.shovel_or_melt_home_shovel_needed` | `on` when the plan has a pass within 12 hours (the current hour counts), handy as an automation condition. |
+| `button.shovel_or_melt_home_mark_as_shoveled` | Press it when you have cleared the driveway ([below](#tell-it-you-shoveled)). |
+| `datetime.shovel_or_melt_home_last_shoveled` | When you last cleared the driveway; `unknown` if you have not, or it was more than 72 hours ago. Set it to an earlier time if you shoveled a while ago. |
 
-The integration polls every 30 minutes, as often as the API refreshes its forecast. When the API cannot answer, the entities become `unavailable` until the next poll that succeeds. When it answers 429 (more than 20 requests a minute from your IP) or 503 with `Retry-After`, the integration sends nothing before that time, also when you refresh by hand. It does not send `shoveled_at` (yet): to tell the API you shovelled, use the [RESTful integration](#tell-it-you-shovelled).
+The integration polls every 30 minutes, as often as the API refreshes its forecast. When the API cannot answer, the entities become `unavailable` until the next poll that succeeds. When it answers 429 (more than 20 requests a minute from your IP) or 503 with `Retry-After`, the integration sends nothing before that time, also when you refresh by hand.
+
+## Tell it you shoveled
+
+The API assumes nobody has touched the snow. Once you have cleared the driveway, tell it, and the verdict and the snow sensors count only the snow that falls (and melts or freezes) after that, like "It's shoveled" and "Earlier…" in the web app. There are three ways:
+
+- **Press the button** "Mark as shoveled". "Last shoveled" becomes now and the integration asks the API at once, without waiting for the next poll.
+- **Set "Last shoveled"** to the time you did it, if that was earlier (Settings → Devices & services → Shovel or Melt → the device, or the `datetime.set_value` action). A time in the future becomes now. The API takes times up to 72 hours back: an older one is not kept, and the entity is `unknown` once the time is older than that.
+- **Call the action** `shovelormelt.mark_shoveled`, from a script or an automation. Its target is the "Last shoveled" entity (or a device or area that has it), and its optional `time` defaults to now. A time without a UTC offset is read in your Home Assistant time zone.
+
+  ```yaml
+  actions:
+    - action: shovelormelt.mark_shoveled
+      target:
+        entity_id: datetime.shovel_or_melt_home_last_shoveled
+      data:
+        time: "2026-12-10 08:00:00" # leave out for now
+  ```
+
+The time is kept per location and survives a restart of Home Assistant. The first poll after the restart sends it again, as long as it is still within 72 hours. Removing the location forgets it. The button and "Last shoveled" work while the API is down too: the time is saved, and the next poll that succeeds uses it.
+
+### A card with the button
+
+A dashboard card with the verdict, when to shovel, and the button (Edit dashboard → Add card → Manual; replace `home` with your location's name):
+
+```yaml
+type: entities
+title: Driveway
+entities:
+  - entity: sensor.shovel_or_melt_home_verdict
+  - entity: sensor.shovel_or_melt_home_next_shovel_time
+  - entity: sensor.shovel_or_melt_home_snow_on_the_ground
+  - entity: datetime.shovel_or_melt_home_last_shoveled
+  - entity: button.shovel_or_melt_home_mark_as_shoveled
+    name: It's shoveled
+    action_name: Shoveled
+```
 
 ## Automation: tell me when it is time to shovel
 
@@ -131,7 +169,7 @@ The effort is for a 50 m² driveway. Pass `area_m2` (5 to 2000, whole square met
 
 ### Tell it you shovelled
 
-The API assumes nobody has touched the snow. Once you have cleared the driveway, pass `shoveled_at` and it counts only the snow that falls (and melts or freezes) after that. It takes `now` or a time with a UTC offset within the last 72 hours; an older or future time makes the API answer 400, and the sensor `unavailable`.
+(With the integration above, use its [button](#tell-it-you-shoveled) instead.) The API assumes nobody has touched the snow. Once you have cleared the driveway, pass `shoveled_at` and it counts only the snow that falls (and melts or freezes) after that. It takes `now` or a time with a UTC offset within the last 72 hours; an older or future time makes the API answer 400, and the sensor `unavailable`.
 
 Keep the time in an [`input_datetime`](https://www.home-assistant.io/integrations/input_datetime/) helper, set by an [`input_button`](https://www.home-assistant.io/integrations/input_button/) you press when you are done (or set the date and time by hand for an earlier pass):
 

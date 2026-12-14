@@ -79,7 +79,7 @@ async def test_one_device_with_all_entities(
     device_registry: dr.DeviceRegistry,
     entity_registry: er.EntityRegistry,
 ) -> None:
-    """The location is one service device, "Shovel or Melt <name>", holding six entities."""
+    """The location is one service device, "Shovel or Melt <name>", holding eight entities."""
     await _setup(hass, config_entry)
 
     [device] = dr.async_entries_for_config_entry(device_registry, config_entry.entry_id)
@@ -91,6 +91,8 @@ async def test_one_device_with_all_entities(
     entities = er.async_entries_for_device(entity_registry, device.id)
     assert sorted(e.entity_id for e in entities) == [
         f"binary_sensor.{PREFIX}_shovel_needed",
+        f"button.{PREFIX}_mark_as_shoveled",
+        f"datetime.{PREFIX}_last_shoveled",
         f"sensor.{PREFIX}_confidence",
         f"sensor.{PREFIX}_new_snow_next_24h",
         f"sensor.{PREFIX}_next_shovel_time",

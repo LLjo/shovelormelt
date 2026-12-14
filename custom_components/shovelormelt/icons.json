@@ -8,6 +8,16 @@
         }
       }
     },
+    "button": {
+      "mark_shoveled": {
+        "default": "mdi:shovel"
+      }
+    },
+    "datetime": {
+      "last_shoveled": {
+        "default": "mdi:history"
+      }
+    },
     "sensor": {
       "verdict": {
         "default": "mdi:snowflake-melt",
@@ -30,6 +40,11 @@
       "confidence": {
         "default": "mdi:gauge"
       }
+    }
+  },
+  "services": {
+    "mark_shoveled": {
+      "service": "mdi:shovel"
     }
   }
 }

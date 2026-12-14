@@ -12,7 +12,7 @@ Install the Shovel or Melt integration with [HACS](https://hacs.xyz), no YAML:
 2. Search HACS for **Shovel or Melt** and **Download**, then restart Home Assistant.
 3. **Settings → Devices & services → Add integration → Shovel or Melt**. It starts at your home location and a 50 m² driveway.
 
-Each location becomes a device with the verdict, the next shovel time, snow on the ground, new snow in the next 24 hours, the confidence, and a "Shovel needed" binary sensor. Entities, a "tell me when it is time to shovel" automation, and a YAML-only setup with the RESTful integration: [docs/home-assistant.md](docs/home-assistant.md). Weather data by [Open-Meteo](https://open-meteo.com).
+Each location becomes a device with the verdict, the next shovel time, snow on the ground, new snow in the next 24 hours, the confidence, a "Shovel needed" binary sensor, and a "Mark as shoveled" button with a "Last shoveled" time, so the verdict counts only the snow since you cleared it. Entities, a "tell me when it is time to shovel" automation, and a YAML-only setup with the RESTful integration: [docs/home-assistant.md](docs/home-assistant.md). Weather data by [Open-Meteo](https://open-meteo.com).
 
 ## Layout
 
